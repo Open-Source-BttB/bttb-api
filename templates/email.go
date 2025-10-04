@@ -1,0 +1,246 @@
+package templates
+
+import (
+	"bttb-ai/utils"
+	"bytes"
+	"fmt"
+	"html/template"
+	"time"
+)
+
+const EXPIRATION_TIME_HOURS int = 24
+
+// TemplateData holds common data for all email templates
+type TemplateData struct {
+	Year                int
+	AppName             string
+	ExpirationTimeHours int
+}
+
+// LoginEmailData holds data specific to login emails
+type LoginEmailData struct {
+	Name     string
+	LoginURL string
+	TemplateData
+}
+
+// GetLoginEmailTemplate returns both HTML and plain text versions of the login email
+func GetLoginEmailTemplate(params LoginEmailData) (string, string, error) {
+	params.Year = time.Now().Year()
+	params.AppName = utils.GetEnv("APP_NAME", "GO-APP")
+	params.ExpirationTimeHours = EXPIRATION_TIME_HOURS
+
+	// Get HTML version
+	htmlContent, err := executeTemplate(loginHTMLTemplate, params)
+	if err != nil {
+		return "", "", fmt.Errorf("failed to execute HTML template: %w", err)
+	}
+
+	// Get plain text version
+	textContent, err := executeTemplate(loginTextTemplate, params)
+	if err != nil {
+		return "", "", fmt.Errorf("failed to execute text template: %w", err)
+	}
+
+	return htmlContent, textContent, nil
+}
+
+func GetDailyAuthEmailTemplate(params LoginEmailData) (string, string, error) {
+	params.Year = time.Now().Year()
+	params.AppName = utils.GetEnv("APP_NAME", "GO-APP")
+	params.ExpirationTimeHours = EXPIRATION_TIME_HOURS
+
+	// Get HTML version
+	htmlContent, err := executeTemplate(dailyAuthHTMLTemplate, params)
+	if err != nil {
+		return "", "", fmt.Errorf("failed to execute HTML template: %w", err)
+	}
+
+	// Get plain text version
+	textContent, err := executeTemplate(dailyAuthTextTemplate, params)
+	if err != nil {
+		return "", "", fmt.Errorf("failed to execute text template: %w", err)
+	}
+
+	return htmlContent, textContent, nil
+}
+
+func executeTemplate(tmpl string, data interface{}) (string, error) {
+	t, err := template.New("email").Parse(tmpl)
+	if err != nil {
+		return "", fmt.Errorf("failed to parse template: %w", err)
+	}
+
+	var buf bytes.Buffer
+	if err := t.Execute(&buf, data); err != nil {
+		return "", fmt.Errorf("failed to execute template: %w", err)
+	}
+
+	return buf.String(), nil
+}
+
+// loginHTMLTemplate is the HTML template for login emails
+const loginHTMLTemplate = `<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Login to {{.AppName}}</title>
+</head>
+<body style="margin: 0; padding: 0; font-family: Arial, sans-serif; background-color: #f4f4f4;">
+    <table role="presentation" width="100%" border="0" cellspacing="0" cellpadding="0" style="min-width: 100%;">
+        <tr>
+            <td align="center" style="padding: 20px 0;">
+                <!-- Main content table with max-width -->
+                <table role="presentation" width="100%" style="max-width: 600px; margin: 0 auto; background-color: #ffffff; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
+                    <tr>
+                        <td style="padding: 20px 0; text-align: center; background-color: #ffffff; border-top-left-radius: 8px; border-top-right-radius: 8px;">
+                            <h1 style="color: #2C3E50; margin: 0;">{{.AppName}}</h1>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td style="padding: 40px 30px; background-color: #ffffff;">
+                            <table role="presentation" width="100%" border="0" cellspacing="0" cellpadding="0">
+                                <tr>
+                                    <td style="padding: 0 0 20px 0;">
+                                        <p style="margin: 0; font-size: 16px; line-height: 24px; color: #555555;">
+                                            Hello{{ .Name}},
+                                        </p>
+                                    </td>
+                                </tr>
+                                <tr>
+                                    <td style="padding: 0 0 20px 0;">
+                                        <p style="margin: 0; font-size: 16px; line-height: 24px; color: #555555;">
+                                            You recently requested to log in to your {{.AppName}} account. Click the button below to securely sign in:
+                                        </p>
+                                    </td>
+                                </tr>
+                                <tr>
+                                    <td style="padding: 20px 0;">
+                                        <table role="presentation" border="0" cellspacing="0" cellpadding="0" style="margin: 0 auto;">
+                                            <tr>
+                                                <td style="text-align: center;">
+                                                    <a href="{{.LoginURL}}" style="background-color: #3498DB; color: #ffffff; display: inline-block; padding: 15px 30px; text-decoration: none; border-radius: 5px; font-weight: bold;">Sign In to {{.AppName}}</a>
+                                                </td>
+                                            </tr>
+                                        </table>
+                                    </td>
+                                </tr>
+                                <tr>
+                                    <td style="padding: 0 0 20px 0;">
+                                        <p style="margin: 0; font-size: 14px; line-height: 24px; color: #555555;">
+                                            This login link will expire in {{.ExpirationTimeHours}} hours. If you didn't request this login, please ignore this email.
+                                        </p>
+                                    </td>
+                                </tr>
+                            </table>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td style="padding: 20px; text-align: center; background-color: #f8f9fa; border-bottom-left-radius: 8px; border-bottom-right-radius: 8px;">
+                            <p style="margin: 0; font-size: 12px; line-height: 20px; color: #999999;">
+                                &copy; {{.Year}} {{.AppName}}. All rights reserved.<br>
+                                This is an automated message, please do not reply to this email.
+                            </p>
+                        </td>
+                    </tr>
+                </table>
+            </td>
+        </tr>
+    </table>
+</body>
+</html>`
+
+// loginTextTemplate is the plain text template for login emails
+const loginTextTemplate = `Hello {{.Name}},
+
+You recently requested to log in to your {{.AppName}} account. Click the link below to securely sign in:
+
+{{.LoginURL}}
+
+This login link will expire in {{.ExpirationTimeHours}} hours. If you didn't request this login, please ignore this email.
+
+© {{.Year}} {{.AppName}}. All rights reserved.
+This is an automated message, please do not reply to this email.`
+
+const dailyAuthHTMLTemplate = `<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Daily Auth to {{.AppName}}</title>
+</head>
+<body style="margin: 0; padding: 0; font-family: Arial, sans-serif; background-color: #f4f4f4;">
+    <table role="presentation" width="100%" border="0" cellspacing="0" cellpadding="0" style="min-width: 100%;">
+        <tr>
+            <td align="center" style="padding: 20px 0;">
+                <!-- Main content table with max-width -->
+                <table role="presentation" width="100%" style="max-width: 600px; margin: 0 auto; background-color: #ffffff; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
+                    <tr>
+                        <td style="padding: 20px 0; text-align: center; background-color: #ffffff; border-top-left-radius: 8px; border-top-right-radius: 8px;">
+                            <h1 style="color: #2C3E50; margin: 0;">{{.AppName}}</h1>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td style="padding: 40px 30px; background-color: #ffffff;">
+                            <table role="presentation" width="100%" border="0" cellspacing="0" cellpadding="0">
+                                <tr>
+                                    <td style="padding: 0 0 20px 0;">
+                                        <p style="margin: 0; font-size: 16px; line-height: 24px; color: #555555;">
+                                            Hello {{ .Name}},
+                                        </p>
+                                    </td>
+                                </tr>
+                                <tr>
+                                    <td style="padding: 0 0 20px 0;">
+                                        <p style="margin: 0; font-size: 16px; line-height: 24px; color: #555555;">
+                                            Here is a daily reminder to log in to your {{.AppName}} account. Click the link below to securely sign in:
+                                        </p>
+                                    </td>
+                                </tr>
+                                <tr>
+                                    <td style="padding: 20px 0;">
+                                        <table role="presentation" border="0" cellspacing="0" cellpadding="0" style="margin: 0 auto;">
+                                            <tr>
+                                                <td style="text-align: center;">
+                                                    <a href="{{.LoginURL}}" style="background-color: #3498DB; color: #ffffff; display: inline-block; padding: 15px 30px; text-decoration: none; border-radius: 5px; font-weight: bold;">SignIn to {{.AppName}}</a>
+                                                </td>
+                                            </tr>
+                                        </table>
+                                    </td>
+                                </tr>
+                                <tr>
+                                    <td style="padding: 0 0 20px 0;">
+                                        <p style="margin: 0; font-size: 14px; line-height: 24px; color: #555555;">
+                                            This login link will expire in {{.ExpirationTimeHours}} hours.
+                                        </p>
+                                    </td>
+                                </tr>
+                            </table>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td style="padding: 20px; text-align: center; background-color: #f8f9fa; border-bottom-left-radius: 8px; border-bottom-right-radius: 8px;">
+                            <p style="margin: 0; font-size: 12px; line-height: 20px; color: #999999;">
+                                &copy; {{.Year}} {{.AppName}}. All rights reserved.<br>
+                                This is an automated message, please do not reply to this email.
+                            </p>
+                        </td>
+                    </tr>
+                </table>
+            </td>
+        </tr>
+    </table>
+</body>
+</html>`
+
+const dailyAuthTextTemplate = `Hello {{.Name}},
+
+Here is a daily reminder to log in to your {{.AppName}} account. Click the link below to securely sign in:
+
+{{.LoginURL}}
+
+This login link will expire in {{.ExpirationTimeHours}} hours. 
+
+© {{.Year}} {{.AppName}}. All rights reserved.
+This is an automated message, please do not reply to this email.`

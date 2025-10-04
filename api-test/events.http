@@ -1,0 +1,33 @@
+POST http://localhost:8001/events
+Content-Type: application/json
+
+{
+    "name": "Event updated",
+    "description": "Description 6",
+    "location": "Location 7",
+    "date_time": "2025-01-01T00:00:00Z"
+}
+
+###
+
+GET http://localhost:8001/events
+
+###
+
+GET http://localhost:8001/events/4
+
+###
+
+PUT http://localhost:8001/events/8
+Content-Type: application/json
+
+{
+    "name": "Event 8 updated4",
+    "description": "Description 6 - updated54",
+    "location": "Location updated545",
+    "date_time": "2025-01-01T00:00:00Z"
+}
+
+###
+
+DELETE http://localhost:8001/events/6
