@@ -1,10 +1,10 @@
 package routes
 
 import (
-	"bttb-ai/jobs"
-	"bttb-ai/models"
-	"bttb-ai/templates"
-	"bttb-ai/utils"
+	"bttb/jobs"
+	"bttb/models"
+	"bttb/templates"
+	"bttb/utils"
 	"database/sql"
 	"fmt"
 	"log"
@@ -95,7 +95,9 @@ func magicLinkHandler(c *gin.Context) {
 	user, err := models.GetUserByEmail(email)
 	if err == sql.ErrNoRows {
 		user = &models.User{
-			Email: email,
+			Email:     email,
+			FirstName: "",
+			LastName:  "",
 		}
 		if err := user.Save(); err != nil {
 			redirectURL := fmt.Sprintf("%s/login?reason=%s", webURL, "server-error-02")
@@ -103,6 +105,7 @@ func magicLinkHandler(c *gin.Context) {
 			return
 		}
 	} else if err != nil {
+		fmt.Printf("Failed to get user by email: %v", err)
 		redirectURL := fmt.Sprintf("%s/login?reason=%s", webURL, "server-error-03")
 		c.Redirect(http.StatusTemporaryRedirect, redirectURL)
 		return
@@ -126,7 +129,7 @@ func magicLinkHandler(c *gin.Context) {
 	refreshTokenModel := models.RefreshToken{
 		UserID:    user.ID,
 		Token:     refreshToken,
-		ExpiresAt: time.Now().Add(7 * 24 * time.Hour),
+		ExpiresAt: time.Now().Add(utils.RefreshTokenMaxAge * time.Hour),
 	}
 	if err := refreshTokenModel.Save(); err != nil {
 		redirectURL := fmt.Sprintf("%s/login?reason=%s", webURL, "server-error-06")
@@ -200,7 +203,7 @@ func refreshTokenHandler(c *gin.Context) {
 	newRefreshTokenModel := models.RefreshToken{
 		UserID:    validRefreshToken.UserID,
 		Token:     newRefreshToken,
-		ExpiresAt: time.Now().Add(7 * 24 * time.Hour),
+		ExpiresAt: time.Now().Add(utils.RefreshTokenMaxAge * time.Hour),
 	}
 	if err := newRefreshTokenModel.Save(); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to save refresh token"})

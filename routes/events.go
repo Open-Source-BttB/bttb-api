@@ -1,7 +1,7 @@
 package routes
 
 import (
-	"bttb-ai/models"
+	"bttb/models"
 	"net/http"
 	"strconv"
 

@@ -1,7 +1,7 @@
 package templates
 
 import (
-	"bttb-ai/utils"
+	"bttb/utils"
 	"bytes"
 	"fmt"
 	"html/template"

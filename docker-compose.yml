@@ -1,9 +1,9 @@
 services:
 
-  # bttb-ai-app:
+  # bttb-app:
   #   build: 
   #     dockerfile: Dockerfile.local
-  #   container_name: bttb-ai-app
+  #   container_name: bttb-app
   #   ports:
   #     - "8000:8000"
   #   volumes:
@@ -11,11 +11,11 @@ services:
   #     - ./migrations:/app/migrations
   #   restart: unless-stopped
   #   depends_on:
-  #     - bttb-ai-db
+  #     - bttb-db
 
-  bttb-ai-db:
+  bttb-db:
     image: postgres:15
-    container_name: bttb-ai-db
+    container_name: bttb-db
     environment:
       POSTGRES_USER: ${DB_USER}
       POSTGRES_PASSWORD: ${DB_PASSWORD}
@@ -23,7 +23,7 @@ services:
     ports:
       - "5434:5432"
     volumes:
-      - pgdata-bttb-ai:/var/lib/postgresql/data
+      - pgdata-bttb:/var/lib/postgresql/data
 
 volumes:
-  pgdata-bttb-ai:
+  pgdata-bttb:

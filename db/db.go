@@ -80,13 +80,15 @@ func createTables() {
 
 	createUsersTable := `
 		CREATE TABLE IF NOT EXISTS users (
-			id SERIAL PRIMARY KEY,
+			id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
 			email VARCHAR(255) NOT NULL UNIQUE,
 			first_name VARCHAR(255) NOT NULL,
 			last_name VARCHAR(255) NOT NULL,
+			age INTEGER,
+			sex VARCHAR(10),
+			last_login TIMESTAMP,
 			created_at TIMESTAMP DEFAULT NOW(),
-			updated_at TIMESTAMP DEFAULT NOW(),
-			last_login TIMESTAMP
+			updated_at TIMESTAMP DEFAULT NOW()
 		)
 	`
 	_, err = DB.Exec(createUsersTable)
@@ -97,7 +99,7 @@ func createTables() {
 	createRefreshTokensTable := `
 		CREATE TABLE IF NOT EXISTS refresh_tokens (
 			id SERIAL PRIMARY KEY,
-			user_id INTEGER NOT NULL REFERENCES users(id),
+			user_id UUID NOT NULL REFERENCES users(id),
 			token TEXT UNIQUE NOT NULL,
 			expires_at TIMESTAMP NOT NULL,
 			revoked BOOLEAN DEFAULT FALSE,
@@ -108,4 +110,56 @@ func createTables() {
 	if err != nil {
 		panic("Could not create refresh tokens table: " + err.Error())
 	}
+
+	createChatConversationsTable := `
+		CREATE TABLE IF NOT EXISTS chat_conversations (
+			id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+			user_id UUID NOT NULL,
+			agent_id UUID NOT NULL,
+			folder_id UUID,
+			title TEXT,
+			created_at TIMESTAMP DEFAULT now(),
+			updated_at TIMESTAMP DEFAULT now()
+		)
+	`
+	_, err = DB.Exec(createChatConversationsTable)
+	if err != nil {
+		panic("Could not create chat conversations table: " + err.Error())
+	}
+
+	createConversationSummariesTable := `
+		CREATE TABLE IF NOT EXISTS chat_conversation_summaries (
+			id BIGSERIAL PRIMARY KEY,
+			conversation_id UUID NOT NULL,
+			summary TEXT,		
+			created_at TIMESTAMP DEFAULT now(),
+			updated_at TIMESTAMP DEFAULT now()
+		)
+	`
+	_, err = DB.Exec(createConversationSummariesTable)
+	if err != nil {
+		panic("Could not create conversation summaries table: " + err.Error())
+	}
+
+	createChatMessagesTable := `
+		CREATE TABLE IF NOT EXISTS chat_messages (
+			id BIGSERIAL PRIMARY KEY,
+			conversation_id UUID NOT NULL REFERENCES chat_conversations(id),
+			role VARCHAR(255) NOT NULL,
+			content TEXT,
+			summarized BOOLEAN DEFAULT FALSE,
+			summarized_at TIMESTAMP NULL,
+			images JSONB,
+			tool_calls JSONB,
+			tool_result JSONB,
+			metadata JSONB,
+			created_at TIMESTAMP DEFAULT NOW(),
+			updated_at TIMESTAMP DEFAULT NOW()
+		)
+	`
+	_, err = DB.Exec(createChatMessagesTable)
+	if err != nil {
+		panic("Could not create chat messages table: " + err.Error())
+	}
+
 }

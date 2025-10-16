@@ -1,9 +1,9 @@
 package main
 
 import (
-	"bttb-ai/jobs"
-	"bttb-ai/routes"
-	"bttb-ai/templates"
+	"bttb/jobs"
+	"bttb/routes"
+	"bttb/templates"
 	"fmt"
 	"time"
 

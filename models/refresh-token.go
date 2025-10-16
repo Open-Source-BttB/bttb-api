@@ -1,7 +1,7 @@
 package models
 
 import (
-	"bttb-ai/db"
+	"bttb/db"
 	"time"
 )
 

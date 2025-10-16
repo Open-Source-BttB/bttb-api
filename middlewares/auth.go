@@ -1,8 +1,9 @@
 package middlewares
 
 import (
-	"bttb-ai/utils"
+	"bttb/utils"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 
@@ -14,13 +15,18 @@ import (
 // @return The user ID
 // @return An error if the authentication fails
 func Authenticate(c *gin.Context) {
-	userId, err := authenticateWithCookie(c)
-	if err != nil {
-		userId, err = authenticateWithJWT(c)
-		if err != nil {
-			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized"})
-			return
-		}
+	var userId string
+	var cookieErr error
+	var httpStatus int
+
+	userId, httpStatus, cookieErr = authenticateWithCookie(c)
+	if cookieErr != nil {
+		// userId, jwtErr = authenticateWithJWT(c)
+		// if jwtErr != nil {
+		fmt.Println("cookieErr", cookieErr)
+		c.AbortWithStatusJSON(httpStatus, gin.H{"error": "Unauthorized"})
+		return
+		// }
 	}
 
 	c.Set("user_id", userId)
@@ -30,18 +36,30 @@ func Authenticate(c *gin.Context) {
 // authenticateWithCookie authenticates the user with the access cookie
 // @param c *gin.Context
 // @return The user ID
+// @return The HTTP status code
 // @return An error if the authentication fails
-func authenticateWithCookie(c *gin.Context) (string, error) {
+func authenticateWithCookie(c *gin.Context) (string, int, error) {
 	accessCookie, err := c.Cookie(utils.AccessTokenCookie)
+	_, refreshErr := c.Cookie(utils.RefreshTokenCookie)
 	if err != nil {
-		return "", err
-	}
-	userId, err := utils.VerifyToken(accessCookie)
-	if err != nil {
-		return "", err
+		if refreshErr != nil {
+			// since there is no refresh cookie, we return 403, so we dont try a refresh from URL
+			return "", http.StatusForbidden, err
+		}
+		return "", http.StatusUnauthorized, err
 	}
 
-	return userId, nil
+	userId, err := utils.VerifyToken(accessCookie)
+	if err != nil {
+		if refreshErr != nil {
+			// since there is no refresh cookie, we return 403, so we dont try a refresh from URL
+			return "", http.StatusForbidden, err
+		}
+		return "", http.StatusUnauthorized, err
+	}
+
+	fmt.Println(":::::::::::::::::::: authenticateWithCookie userId", userId)
+	return userId, http.StatusOK, nil
 }
 
 // authenticateWithJWT authenticates the user with the JWT token

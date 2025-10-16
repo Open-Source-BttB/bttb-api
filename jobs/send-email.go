@@ -1,7 +1,7 @@
 package jobs
 
 import (
-	"bttb-ai/utils"
+	"bttb/utils"
 	"fmt"
 	"log"
 	"net/smtp"

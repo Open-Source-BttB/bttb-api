@@ -1,0 +1,154 @@
+package models
+
+import (
+	"bttb/db"
+	"database/sql"
+	"time"
+)
+
+type ChatConversation struct {
+	ID        string    `json:"id"`
+	UserID    string    `json:"user_id"`
+	AgentID   string    `json:"agent_id"`
+	FolderID  *string   `json:"folder_id,omitempty"`
+	Title     string    `json:"title"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// Save inserts a new chat_conversations row. If AgentID is empty, it fabricates
+// a valid UUID via gen_random_uuid() in Postgres.
+func (c *ChatConversation) Save() error {
+	query := `
+		INSERT INTO chat_conversations (user_id, agent_id, folder_id, title)
+		VALUES ($1, COALESCE($2::uuid, gen_random_uuid()), $3, $4)
+		RETURNING id, agent_id, created_at, updated_at
+	`
+
+	var agentIDParam any
+	if c.AgentID == "" {
+		agentIDParam = nil
+	} else {
+		agentIDParam = c.AgentID
+	}
+
+	var titleParam sql.NullString
+	if c.Title != "" {
+		titleParam = sql.NullString{String: c.Title, Valid: true}
+	}
+
+	var folderIDParam sql.NullString
+	if c.FolderID != nil && *c.FolderID != "" {
+		folderIDParam = sql.NullString{String: *c.FolderID, Valid: true}
+	}
+
+	row := db.DB.QueryRow(query, c.UserID, agentIDParam, folderIDParam, titleParam)
+	return row.Scan(&c.ID, &c.AgentID, &c.CreatedAt, &c.UpdatedAt)
+}
+
+// Update updates mutable fields and bumps updated_at
+func (c *ChatConversation) Update() error {
+	query := `
+		UPDATE chat_conversations
+		SET agent_id = COALESCE($1::uuid, agent_id),
+			folder_id = $2,
+			title = $3,
+			updated_at = NOW()
+		WHERE id = $4
+		RETURNING updated_at
+	`
+
+	var agentIDParam any
+	if c.AgentID == "" {
+		agentIDParam = nil
+	} else {
+		agentIDParam = c.AgentID
+	}
+
+	var titleParam sql.NullString
+	if c.Title != "" {
+		titleParam = sql.NullString{String: c.Title, Valid: true}
+	}
+
+	var folderIDParam sql.NullString
+	if c.FolderID != nil && *c.FolderID != "" {
+		folderIDParam = sql.NullString{String: *c.FolderID, Valid: true}
+	}
+
+	row := db.DB.QueryRow(query, agentIDParam, folderIDParam, titleParam, c.ID)
+	return row.Scan(&c.UpdatedAt)
+}
+
+// Delete removes a conversation by id
+func (c *ChatConversation) Delete() error {
+	query := `
+		DELETE FROM chat_conversations
+		WHERE id = $1
+	`
+	_, err := db.DB.Exec(query, c.ID)
+	return err
+}
+
+// GetChatConversationByID fetches a conversation by id
+func GetChatConversationByID(id string) (*ChatConversation, error) {
+	query := `
+		SELECT id, user_id, agent_id, folder_id, title, created_at, updated_at
+		FROM chat_conversations
+		WHERE id = $1
+	`
+	row := db.DB.QueryRow(query, id)
+	var c ChatConversation
+	var title sql.NullString
+	var folderID sql.NullString
+	if err := row.Scan(&c.ID, &c.UserID, &c.AgentID, &folderID, &title, &c.CreatedAt, &c.UpdatedAt); err != nil {
+		return nil, err
+	}
+	if title.Valid {
+		t := title.String
+		c.Title = t
+	}
+	if folderID.Valid {
+		f := folderID.String
+		c.FolderID = &f
+	}
+	return &c, nil
+}
+
+// GetChatConversationsByUserID lists conversations for a user
+func GetChatConversationsByUserID(userID string, limit int) ([]ChatConversation, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	query := `
+		SELECT id, user_id, agent_id, folder_id, title, created_at, updated_at
+		FROM chat_conversations
+		WHERE user_id = $1
+		ORDER BY updated_at DESC
+		LIMIT $2
+	`
+	rows, err := db.DB.Query(query, userID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	list := []ChatConversation{}
+	for rows.Next() {
+		var c ChatConversation
+		var title sql.NullString
+		var folderID sql.NullString
+		if err := rows.Scan(&c.ID, &c.UserID, &c.AgentID, &folderID, &title, &c.CreatedAt, &c.UpdatedAt); err != nil {
+			return nil, err
+		}
+		if title.Valid {
+			t := title.String
+			c.Title = t
+		}
+		if folderID.Valid {
+			f := folderID.String
+			c.FolderID = &f
+		}
+		list = append(list, c)
+	}
+	return list, nil
+}

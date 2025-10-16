@@ -1,15 +1,17 @@
 package models
 
 import (
-	"bttb-ai/db"
+	"bttb/db"
 	"time"
 )
 
 type User struct {
-	ID        string     `json:"id" example:"1"`                                      // Unique identifier for the user
+	ID        string     `json:"id" example:"81102372-664c-4029-8462-568b63162111"`   // Unique identifier for the user
 	Email     string     `json:"email" example:"user@example.com"`                    // Email of the user
 	FirstName string     `json:"first_name" example:"John"`                           // First name of the user
 	LastName  string     `json:"last_name" example:"Doe"`                             // Last name of the user
+	Age       *int       `json:"age" example:"25"`                                    // Age of the user
+	Sex       *string    `json:"sex" example:"male"`                                  // Sex of the user
 	CreatedAt time.Time  `json:"created_at" example:"2023-01-01T00:00:00Z"`           // Creation timestamp
 	UpdatedAt time.Time  `json:"updated_at" example:"2023-01-01T00:00:00Z"`           // Update timestamp
 	LastLogin *time.Time `json:"last_login,omitempty" example:"2023-01-01T00:00:00Z"` // Last login timestamp
@@ -21,8 +23,8 @@ type User struct {
 // @return An error if the user is not saved
 func (u *User) Save() error {
 	query := `
-		INSERT INTO users (email, first_name, last_name)
-		VALUES ($1, $2, $3)
+		INSERT INTO users (email, first_name, last_name, age, sex)
+		VALUES ($1, $2, $3, $4, $5)
 		RETURNING id
 	`
 	stmt, err := db.DB.Prepare(query)
@@ -31,7 +33,7 @@ func (u *User) Save() error {
 	}
 	defer stmt.Close()
 
-	err = stmt.QueryRow(u.Email, u.FirstName, u.LastName).Scan(&u.ID)
+	err = stmt.QueryRow(u.Email, u.FirstName, u.LastName, u.Age, u.Sex).Scan(&u.ID)
 	if err != nil {
 		return err
 	}
@@ -48,8 +50,10 @@ func (u *User) Update() error {
 			email = $1, 
 			first_name = $2, 
 			last_name = $3, 
-			last_login = $4 
-		WHERE id = $5
+			age = $4,
+			sex = $5,
+			last_login = $6 
+		WHERE id = $7
 		RETURNING id
 	`
 	stmt, err := db.DB.Prepare(query)
@@ -57,7 +61,7 @@ func (u *User) Update() error {
 		return err
 	}
 	defer stmt.Close()
-	err = stmt.QueryRow(u.Email, u.FirstName, u.LastName, u.LastLogin, u.ID).Scan(&u.ID)
+	err = stmt.QueryRow(u.Email, u.FirstName, u.LastName, u.Age, u.Sex, u.LastLogin, u.ID).Scan(&u.ID)
 	if err != nil {
 		return err
 	}
@@ -70,15 +74,38 @@ func (u *User) Update() error {
 // @return An error if the user is not found
 func GetUserByEmail(email string) (*User, error) {
 	query := `
-		SELECT * FROM users WHERE email = $1
+		SELECT 
+			id, email, first_name, last_name, age, sex, created_at, updated_at, last_login
+		FROM users 
+		WHERE email = $1
 	`
 	row := db.DB.QueryRow(query, email)
 	var user User
-	err := row.Scan(&user.ID, &user.Email, &user.FirstName, &user.LastName, &user.CreatedAt, &user.UpdatedAt, &user.LastLogin)
+	err := row.Scan(&user.ID, &user.Email, &user.FirstName, &user.LastName, &user.Age, &user.Sex, &user.CreatedAt, &user.UpdatedAt, &user.LastLogin)
 	if err != nil {
 		return nil, err
 	}
 
+	return &user, nil
+}
+
+// GetUserById gets a user by ID
+// @param id string
+// @return The user
+// @return An error if the user is not found
+func GetUserById(id string) (*User, error) {
+	query := `
+		SELECT 
+			id, email, first_name, last_name, age, sex, created_at, updated_at, last_login 
+		FROM users 
+		WHERE id = $1
+	`
+	row := db.DB.QueryRow(query, id)
+	var user User
+	err := row.Scan(&user.ID, &user.Email, &user.FirstName, &user.LastName, &user.Age, &user.Sex, &user.CreatedAt, &user.UpdatedAt, &user.LastLogin)
+	if err != nil {
+		return nil, err
+	}
 	return &user, nil
 }
 

@@ -1,7 +1,8 @@
 package routes
 
 import (
-	"bttb-ai/jobs"
+	"bttb/jobs"
+	"bttb/middlewares"
 
 	"github.com/gin-gonic/gin"
 )
@@ -21,6 +22,14 @@ func RegisterRoutes(server *gin.Engine) {
 	server.GET("/auth/magic-link", magicLinkHandler)
 	server.POST("/auth/refresh", refreshTokenHandler)
 	server.POST("/auth/logout", logoutHandler)
+
+	authenticated := server.Group("/")
+	authenticated.Use(middlewares.Authenticate)
+
+	authenticated.GET("/user", getAuthenticatedUser)
+	authenticated.GET("/user/:id", getUserByID)
+	authenticated.PATCH("/user/me", updateAuthenticatedUser)
+	authenticated.POST("/chat/turn-response", turnResponse)
 
 	// server.GET("/health", health)
 

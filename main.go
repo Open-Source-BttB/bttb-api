@@ -3,9 +3,10 @@ package main
 import (
 	"log"
 
-	"bttb-ai/db"
-	"bttb-ai/routes"
+	"bttb/db"
+	"bttb/routes"
 
+	"github.com/gin-contrib/cors"
 	"github.com/gin-gonic/gin"
 	"github.com/joho/godotenv"
 )
@@ -21,6 +22,27 @@ func main() {
 	routes.InitBackgroundServices()
 
 	server := gin.Default()
+
+	config := cors.DefaultConfig()
+	config.AllowOrigins = []string{
+		"https://bttb.rallysite.ai",
+		"http://localhost:3000",
+	}
+	config.AllowAllOrigins = false
+	config.AllowCredentials = true
+	config.AllowHeaders = []string{
+		"Content-Type",
+		"Authorization",
+	}
+	config.AllowMethods = []string{
+		"GET",
+		"POST",
+		"PUT",
+		"PATCH",
+		"DELETE",
+		"OPTIONS",
+	}
+	server.Use(cors.New(config))
 
 	routes.RegisterRoutes(server)
 
