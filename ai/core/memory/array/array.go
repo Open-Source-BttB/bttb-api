@@ -19,6 +19,10 @@ func NewArrayMemoryBackend() *ArrayMemoryBackend {
 	}
 }
 
+func (a *ArrayMemoryBackend) GetByID(id int64) (*core.Message, error) {
+	return nil, nil
+}
+
 // Add adds messages to the ArrayMemoryBackend using "append"
 func (a *ArrayMemoryBackend) Add(m ...*core.Message) error {
 	a.mem = append(a.mem, m...)

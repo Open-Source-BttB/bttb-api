@@ -1,0 +1,30 @@
+# Variables
+# This sets up the cookie jar for storing and sending cookies with requests.
+@conversation_id = {{conversation_id}}
+
+### List conversations (requires Authorization header)
+GET {{host}}/chat/conversations
+
+### Create conversation
+POST {{host}}/chat/conversations
+Content-Type: application/json
+{
+  "name": "My First Conversation"
+}
+> {% client.global.set("conversation_id", response.body.id); %}
+
+### Get conversation by id
+GET {{host}}/chat/conversations/{{conversation_id}}
+
+### Update conversation name
+PATCH {{host}}/chat/conversations/{{conversation_id}}
+Content-Type: application/json
+
+{
+  "name": "Updated Name"
+}
+
+### Delete conversation
+DELETE {{host}}/chat/conversations/{{conversation_id}}
+
+

@@ -1,0 +1,36 @@
+POST {{host}}/wytprocess
+Content-Type: application/json
+
+{
+	"playlist_id": "PL7SX6GaWeL8Qa-E5ROMDceT95NqN3nLSK"
+}
+
+###
+POST {{host}}/wytprocess
+Content-Type: application/json
+
+{
+	"playlist_id": "PL7SX6GaWeL8TgxnrTph147Loy-NUYEnLW"
+}
+
+###
+POST {{host}}/workout/2025-10-18
+Content-Type: application/json
+
+{
+	"name": "Workout 1",
+	"wyt_playlist_id": "6a0719a1-6a63-4b38-b24e-c66e4ba710d8"
+}
+
+
+###
+POST {{host}}/workout/2025-10-19
+Content-Type: application/json
+
+{
+	"name": "Workout 2",
+	"wyt_playlist_id": "7a0e82cd-f183-4508-a15f-da8f4bd6138f"
+}
+
+###
+GET {{host}}/workout/2025-10-19

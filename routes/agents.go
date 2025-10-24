@@ -1,0 +1,169 @@
+package routes
+
+import (
+	"bttb/models"
+	"net/http"
+
+	"github.com/gin-gonic/gin"
+)
+
+// listAgents returns agents available to the authenticated user
+func listAgents(c *gin.Context) {
+	userIDValue, exists := c.Get("user_id")
+	if !exists {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "User ID not found in context"})
+		return
+	}
+	userID, ok := userIDValue.(string)
+	if !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "User ID is not a string"})
+		return
+	}
+
+	agents, err := models.ListAgentsForUser(userID, 50)
+	if err != nil {
+		c.AbortWithError(http.StatusInternalServerError, err)
+		return
+	}
+	c.JSON(http.StatusOK, agents)
+}
+
+// getAgent returns a specific agent by id
+func getAgent(c *gin.Context) {
+	id := c.Param("id")
+	a, err := models.GetAgentByID(id)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Agent not found"})
+		return
+	}
+	c.JSON(http.StatusOK, a)
+}
+
+type upsertAgentRequest struct {
+	Name          string  `json:"name"`
+	Description   *string `json:"description"`
+	Personality   *string `json:"personality"`
+	IsStock       *bool   `json:"is_stock"`
+	IsPublic      *bool   `json:"is_public"`
+	IsMarketplace *bool   `json:"is_marketplace"`
+}
+
+// createAgent creates a new agent owned by the authenticated user
+func createAgent(c *gin.Context) {
+	userIDValue, exists := c.Get("user_id")
+	if !exists {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "User ID not found in context"})
+		return
+	}
+	userID, ok := userIDValue.(string)
+	if !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "User ID is not a string"})
+		return
+	}
+
+	var req upsertAgentRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request body"})
+		return
+	}
+	if req.Name == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "name is required"})
+		return
+	}
+
+	agent := &models.Agent{
+		Name: req.Name,
+	}
+	// optional fields
+	agent.CreatorID = &userID
+	agent.Description = req.Description
+	agent.Personality = req.Personality
+	if req.IsStock != nil {
+		agent.IsStock = *req.IsStock
+	}
+	if req.IsPublic != nil {
+		agent.IsPublic = *req.IsPublic
+	}
+	if req.IsMarketplace != nil {
+		agent.IsMarketplace = *req.IsMarketplace
+	}
+
+	if err := agent.Save(); err != nil {
+		c.AbortWithError(http.StatusInternalServerError, err)
+	}
+	c.JSON(http.StatusCreated, agent)
+}
+
+// updateAgent updates mutable fields of an agent the user owns
+func updateAgent(c *gin.Context) {
+	id := c.Param("id")
+	a, err := models.GetAgentByID(id)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Agent not found"})
+		return
+	}
+
+	var req upsertAgentRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request body"})
+		return
+	}
+
+	if req.Name != "" {
+		a.Name = req.Name
+	}
+	if req.Description != nil {
+		a.Description = req.Description
+	}
+	if req.Personality != nil {
+		a.Personality = req.Personality
+	}
+	if req.IsStock != nil {
+		a.IsStock = *req.IsStock
+	}
+	if req.IsPublic != nil {
+		a.IsPublic = *req.IsPublic
+	}
+	if req.IsMarketplace != nil {
+		a.IsMarketplace = *req.IsMarketplace
+	}
+
+	if err := a.Update(); err != nil {
+		c.AbortWithError(http.StatusInternalServerError, err)
+		return
+	}
+	c.JSON(http.StatusOK, a)
+}
+
+// deleteAgent deletes an agent
+func deleteAgent(c *gin.Context) {
+	id := c.Param("id")
+	a := &models.Agent{ID: id}
+	if err := a.Delete(); err != nil {
+		c.AbortWithError(http.StatusInternalServerError, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+// getAgentConversations lists conversations for an agent belonging to the authenticated user
+func getAgentConversations(c *gin.Context) {
+	userIDValue, exists := c.Get("user_id")
+	if !exists {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "User ID not found in context"})
+		return
+	}
+	userID, ok := userIDValue.(string)
+	if !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "User ID is not a string"})
+		return
+	}
+
+	agentID := c.Param("id")
+	items, err := models.GetAgentConversations(userID, agentID, 50)
+	if err != nil {
+		c.AbortWithError(http.StatusInternalServerError, err)
+		return
+	}
+	c.JSON(http.StatusOK, items)
+}

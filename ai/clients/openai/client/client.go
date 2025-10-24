@@ -12,6 +12,7 @@ import (
 	"github.com/openai/openai-go/v3/option"
 	"github.com/openai/openai-go/v3/packages/param"
 	"github.com/openai/openai-go/v3/responses"
+	"github.com/openai/openai-go/v3/shared"
 	// "github.com/openai/openai-go"
 	// "github.com/openai/openai-go/option"
 )
@@ -564,6 +565,65 @@ func (c *OpenAIClient) ChatStream(ctx context.Context, req *ChatRequest) (<-chan
 // 	return msgChan, deltaChan, errChan
 // }
 
+// Response calls the OpenAI Responses API (non-streaming) and returns a single assistant message
+func (c *OpenAIClient) Response(ctx context.Context, req *ResponseRequest) (ResponseResponse, error) {
+	c.logger.V(1).Info("received response message request")
+
+	// Build Responses input
+	openaiInput := responses.ResponseNewParamsInputUnion{
+		OfInputItemList: []responses.ResponseInputItemUnionParam{},
+	}
+
+	for _, message := range req.Messages {
+		responseItem := convertMessageToOpenAIResponseInputItem(message)
+		c.logger.V(1).Info("responseItem", "responseItem", responseItem)
+		openaiInput.OfInputItemList = append(openaiInput.OfInputItemList, responseItem...)
+	}
+
+	// Tools
+	tools := []responses.ToolUnionParam{}
+	for _, tool := range req.Tools {
+		tr, err := ToResponsesToolParam(tool)
+		if err != nil {
+			return ResponseResponse{}, fmt.Errorf("error converting responses tool: %w", err)
+		}
+		tools = append(tools, *tr)
+	}
+
+	// Create a new response (non-streaming)
+	res, err := c.client.Responses.New(ctx, responses.ResponseNewParams{
+		Input: openaiInput,
+		Model: openai.ChatModel(req.Model),
+		Tools: tools,
+		Store: param.NewOpt(false),
+		// Reasoning: responses.ReasoningParam{
+		// 	Effort:  shared.ReasoningEffortMinimal,
+		// 	Summary: shared.ReasoningSummaryDetailed,
+		// },
+	})
+	if err != nil {
+		return ResponseResponse{}, err
+	}
+
+	// Extract assistant text content from non-streaming output
+	content := ""
+	for _, item := range res.Output { // []responses.ResponseOutputItemUnion
+		switch v := item.AsAny().(type) {
+		case responses.ResponseOutputMessage:
+			for _, cpart := range v.Content {
+				if cpart.Type == "output_text" && cpart.Text != "" {
+					content += cpart.Text
+				}
+			}
+		}
+	}
+
+	return ResponseResponse{
+		Message: core.Message{Role: core.AssistantMessageRole, Content: content},
+		Model:   res.Model,
+	}, nil
+}
+
 // ResponseStreamAcc streams responses using the Responses API and emits structured events
 // via channels, powered by the accumulator defined in response_stream_acc.go. This is a
 // higher-level, optimized variant of ResponseStream that uses the accumulator to robustly
@@ -614,10 +674,10 @@ func (c *OpenAIClient) ResponseStream(ctx context.Context, req *ChatRequest) (
 			Tools: tools,
 			Store: param.NewOpt(false),
 			// Include: []responses.ResponseIncludable{responses.ResponseIncludableReasoningEncryptedContent},
-			// Reasoning: responses.ReasoningParam{
-			// 	Effort:  shared.ReasoningEffortLow,
-			// 	Summary: shared.ReasoningSummaryDetailed,
-			// },
+			Reasoning: responses.ReasoningParam{
+				Effort:  shared.ReasoningEffortMinimal,
+				Summary: shared.ReasoningSummaryDetailed,
+			},
 		})
 
 		defer close(msgChan)
@@ -631,7 +691,7 @@ func (c *OpenAIClient) ResponseStream(ctx context.Context, req *ChatRequest) (
 		for stream.Next() {
 			data := stream.Current()
 
-			c.logger.V(1).Info("received::: data type", "dataType", data.Type)
+			// c.logger.V(1).Info("received::: data type", "dataType", data.Type)
 
 			// forward typed deltas if present
 			if data.Delta != "" {

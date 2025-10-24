@@ -92,6 +92,29 @@ func convertMessageToOpenAIResponseInputItem(m *core.Message) []responses.Respon
 
 	case core.AssistantMessageRole:
 		responseItems := []responses.ResponseInputItemUnionParam{}
+		contentList := []responses.ResponseInputContentUnionParam{}
+
+		if m.Content != "" {
+			contentList = append(contentList, responses.ResponseInputContentUnionParam{
+				OfInputText: &responses.ResponseInputTextParam{
+					Text: m.Content,
+					Type: "output_text",
+				},
+			})
+		}
+
+		if len(contentList) > 0 {
+			responseItems = append(responseItems, responses.ResponseInputItemUnionParam{
+				OfMessage: &responses.EasyInputMessageParam{
+					Type: responses.EasyInputMessageTypeMessage,
+					Role: responses.EasyInputMessageRole(string(m.Role)),
+					Content: responses.EasyInputMessageContentUnionParam{
+						OfInputItemContentList: contentList,
+					},
+				},
+			})
+		}
+
 		// if m.Reasoning != nil {
 		// 	responseItems = append(responseItems,
 		// 		responses.ResponseInputItemParamOfReasoning(m.ItemID, []responses.ResponseReasoningItemSummaryParam{}),

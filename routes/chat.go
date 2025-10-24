@@ -8,8 +8,10 @@ import (
 	"bttb/ai/core/agent/bootstrap"
 	"bttb/ai/core/memory/psql"
 	"bttb/models"
+	"bttb/templates"
 	"bttb/tools"
 	"bttb/utils"
+	"context"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -23,9 +25,8 @@ import (
 
 // ChatRequest represents the request body for chat endpoint
 type ChatRequest struct {
-	Input      string                 `json:"input"`
-	Messages   []Message              `json:"messages"`
-	ToolsState map[string]interface{} `json:"toolsState"`
+	Text      string `json:"text"`
+	MessageID int64  `json:"message_id"`
 }
 
 // Message represents a chat message
@@ -51,6 +52,12 @@ var toolDefs = []struct {
 		Description: tools.WeatherToolDescription,
 		Fn:          tools.Weather,
 		JSONSchema:  tools.WeatherJSONSchema,
+	},
+	{
+		Name:        tools.MemoryToolName,
+		Description: tools.MemoryToolDescription,
+		Fn:          tools.StoreMemory,
+		JSONSchema:  tools.MemoryJSONSchema,
 	},
 }
 
@@ -94,7 +101,7 @@ func turnResponse(c *gin.Context) {
 	})
 
 	// Set model
-	err = provider.UseModel(ctx, openaiModels.GPT5)
+	err = provider.UseModel(ctx, openaiModels.GPT5Mini)
 	// err = provider.UseModel(ctx, models.GPT4_1)
 	if err != nil {
 		log.Printf("Error setting model: %v", err)
@@ -102,13 +109,64 @@ func turnResponse(c *gin.Context) {
 		return
 	}
 
+	userIDValue, exists := c.Get("user_id")
+	if !exists {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "User ID not found in context"})
+		return
+	}
+	userID, ok := userIDValue.(string)
+	if !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "User ID is not a string"})
+		return
+	}
+
+	conversation, err := models.GetChatConversationByID(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Conversation not found"})
+		return
+	}
+	if conversation.UserID != userID {
+		c.JSON(http.StatusForbidden, gin.H{"error": "You are not authorized to access this conversation"})
+		return
+	}
+
+	systemPrompt := templates.CombineRules(templates.RuthPrompt, templates.FormattingRules)
+	summaryPrompt := ""
+	if summaries, err := models.ListRecentSummariesByAgent(conversation.AgentID, 10); err == nil && summaries != nil && len(summaries) > 0 {
+		for _, summary := range summaries {
+			if summary.Summary != "" {
+				summaryPrompt = summaryPrompt + "\n\n" + summary.Summary
+			}
+		}
+	}
+	if summaryPrompt != "" {
+		systemPrompt = systemPrompt + "\n\n" + "Previous conversations summaries:\n" + summaryPrompt
+	}
+
+	// Append recent user memories (both global and agent-specific) to the system prompt
+	memoriesPrompt := ""
+	if userMems, err := models.ListUserMemories(userID, 20, conversation.AgentID); err == nil && userMems != nil && len(userMems) > 0 {
+		for _, m := range userMems {
+			if m.Memory != "" {
+				memoriesPrompt = memoriesPrompt + "\n- " + m.Memory
+			}
+		}
+	}
+	if memoriesPrompt != "" {
+		systemPrompt = systemPrompt + "\n\n" + "User memories:\n" + memoriesPrompt
+	}
+
+	// Attach ids for tools (e.g., store_memory) to consume via context
+	ctx = context.WithValue(ctx, "user_id", userID)
+	ctx = context.WithValue(ctx, "agent_id", conversation.AgentID)
+	ctx = context.WithValue(ctx, "conversation_id", conversation.ID)
+
 	// Create a new agent with Postgres-backed memory
 	myAgent, err := agent.NewAgent(
 		bootstrap.WithProvider(provider),
 		bootstrap.WithLogger(&logger),
-		bootstrap.WithMemory(psql.NewPostgresMemoryBackend()),
-		// bootstrap.WithMaxMemoryWindowContext(100),
-		// bootstrap.WithSystemPrompt(templates.CombineRules(templates.DrCiraPrompt, templates.FormattingRules)),
+		bootstrap.WithMemory(psql.NewPostgresMemoryBackend(conversation.ID)),
+		bootstrap.WithSystemPrompt(systemPrompt),
 	)
 	if err != nil {
 		log.Printf("Error creating agent: %v", err)
@@ -133,49 +191,25 @@ func turnResponse(c *gin.Context) {
 			return
 		}
 	}
-	if err != nil {
-		logger.V(0).Error(err, "adding agent tool unsuccessful", err)
-		return
-	}
 
-	userIDValue, exists := c.Get("user_id")
-	if !exists {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "User ID not found in context"})
-		return
-	}
-	userID, ok := userIDValue.(string)
-	if !ok {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "User ID is not a string"})
-		return
-	}
-
-	// TO BE removed
-	conversation := &models.ChatConversation{
-		UserID: userID,
-		Title:  "New Conversation",
-	}
-	if err = conversation.Save(); err != nil {
-		log.Printf("Error saving conversation: %v", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to save conversation"})
-		return
-	}
-	if err != nil {
-		log.Printf("Error saving conversation: %v", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to save conversation"})
-		return
-	}
-
-	result := myAgent.RunStream(
-		ctx,
-		agent.WithInput(req.Input),
+	agentOps := []agent.RunOptionFunc{
 		agent.WithConversationID(conversation.ID),
-	)
+	}
+	if req.MessageID != 0 {
+		agentOps = append(agentOps, agent.WithRetry(req.MessageID))
+	}
+	if req.Text != "" {
+		agentOps = append(agentOps, agent.WithInput(req.Text))
+	}
+	result := myAgent.RunStream(ctx, agentOps...)
 
-	// Set SSE headers
-	c.Header("Content-Type", "text/event-stream")
-	c.Header("Cache-Control", "no-cache")
+	// Set streaming headers
+	c.Header("Content-Type", "text/event-stream") // or "application/json"
+	c.Header("Cache-Control", "no-cache, no-transform")
 	c.Header("Connection", "keep-alive")
+	// For Nginx/Cloudflare, often need: X-Accel-Buffering: no
 	c.Header("X-Accel-Buffering", "no")
+
 	c.Writer.WriteHeader(http.StatusOK)
 
 	// Helper to write SSE with optional named event and JSON payload

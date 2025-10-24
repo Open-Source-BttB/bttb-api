@@ -1,0 +1,17 @@
+# Air config for bttb-ai-api
+
+[build]
+cmd = "go build -buildvcs=false -o ./tmp/main ."
+bin = "./tmp/main"
+full_bin = "./tmp/main"
+include_ext = ["go", "tpl", "tmpl", "html"]
+exclude_dir = ["tmp", "vendor", "test-chat", "test-email"]
+
+[log]
+color = true
+
+[proxy]
+refresh_time = 500
+
+[runner]
+# env = ["APP_ENV=development"]

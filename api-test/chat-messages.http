@@ -1,0 +1,36 @@
+### Create a conversation for message tests
+# @name createConv
+POST {{host}}/chat/conversations
+Content-Type: application/json
+
+{
+  "name": "API Test Conversation"
+}
+
+### Create a chat message in the created conversation
+# @name createMsg
+POST {{host}}/chat/conversations/{{createConv.response.body.id}}/messages
+Content-Type: application/json
+
+{
+  "role": "user",
+  "content": "Hello from chat-messages.http test"
+}
+
+### List messages in the conversation
+GET {{host}}/chat/conversations/{{createConv.response.body.id}}/messages?limit=50&offset=0
+
+### Get the created message by id
+GET {{host}}/chat/messages/{{createMsg.response.body.id}}
+
+### Update the message (content/summarized)
+PATCH {{host}}/chat/messages/{{createMsg.response.body.id}}
+Content-Type: application/json
+
+{
+  "content": "Updated content from chat-messages.http",
+  "summarized": true
+}
+
+### Delete the message
+DELETE {{host}}/chat/messages/{{createMsg.response.body.id}}

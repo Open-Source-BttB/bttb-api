@@ -1,0 +1,81 @@
+### Create an agent for folder tests
+# @name createAgentForFolders
+POST {{host}}/agents
+Content-Type: application/json
+
+{
+  "name": "Folders Agent",
+  "description": "Agent used in folders.http"
+}
+
+### Initial content fetch (root): folders and conversations where folder_id is null
+GET {{host}}/content?agent_id={{createAgentForFolders.response.body.id}}
+
+### Create a root-level folder
+# @name createRootFolder
+POST {{host}}/folders
+Content-Type: application/json
+
+{
+  "agent_id": "{{createAgentForFolders.response.body.id}}",
+  "name": "Root Folder"
+}
+
+### Move folder to root explicitly (no parent_id)
+POST {{host}}/folders/{{createRootFolder.response.body.id}}/move
+
+### Rename the folder
+PATCH {{host}}/folders/{{createRootFolder.response.body.id}}
+Content-Type: application/json
+
+{
+  "name": "Renamed Root Folder"
+}
+
+### Create a subfolder under the root folder
+# @name createChildFolder
+POST {{host}}/folders
+Content-Type: application/json
+
+{
+  "agent_id": "{{createAgentForFolders.response.body.id}}",
+  "parent_id": "{{createRootFolder.response.body.id}}",
+  "name": "Child Folder"
+}
+
+### Fetch content within the root folder (should include Child Folder)
+GET {{host}}/content?agent_id={{createAgentForFolders.response.body.id}}&folder_id={{createRootFolder.response.body.id}}
+
+### Create a conversation in the root (no folder)
+# @name createRootConversation
+POST {{host}}/chat/conversations
+Content-Type: application/json
+
+{
+  "name": "Root Conversation",
+  "agent_id": "{{createAgentForFolders.response.body.id}}"
+}
+
+### Create a conversation in the child folder
+# @name createChildConversation
+POST {{host}}/chat/conversations
+Content-Type: application/json
+
+{
+  "name": "Child Conversation",
+  "agent_id": "{{createAgentForFolders.response.body.id}}",
+  "folder_id": "{{createChildFolder.response.body.id}}"
+}
+
+### Fetch content again for root and child
+GET {{host}}/content?agent_id={{createAgentForFolders.response.body.id}}
+
+GET {{host}}/content?agent_id={{createAgentForFolders.response.body.id}}&folder_id={{createChildFolder.response.body.id}}
+
+### Delete child folder (cleanup)
+DELETE {{host}}/folders/{{createChildFolder.response.body.id}}
+
+### Delete root folder (cleanup)
+DELETE {{host}}/folders/{{createRootFolder.response.body.id}}
+
+

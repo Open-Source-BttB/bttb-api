@@ -5,6 +5,7 @@ import (
 
 	"bttb/db"
 	"bttb/routes"
+	"bttb/utils"
 
 	"github.com/gin-contrib/cors"
 	"github.com/gin-gonic/gin"
@@ -46,5 +47,5 @@ func main() {
 
 	routes.RegisterRoutes(server)
 
-	server.Run(":8001")
+	server.Run(utils.GetEnv("APP_PORT", ":8000"))
 }

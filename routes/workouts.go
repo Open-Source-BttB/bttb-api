@@ -1,0 +1,238 @@
+package routes
+
+import (
+	"bttb/models"
+	"bttb/services"
+	"fmt"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/gin-gonic/gin"
+)
+
+// POST /wytprocess/:playlist_id
+func processWytPlaylist(c *gin.Context) {
+	var payload struct {
+		PlaylistID string `json:"playlist_id" binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&payload); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Missing or invalid playlist_id"})
+		return
+	}
+	playlistID := payload.PlaylistID
+
+	// Log playlistID for debugging
+	// (we use fmt.Println here but you could use a logger if present)
+	println("Processing playlistID:", playlistID)
+
+	yt := services.NewYouTubeService()
+
+	title, description, err := yt.GetPlaylistDetails(playlistID)
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"error": err.Error()})
+		return
+	}
+	playlist, err := models.UpsertWytPlaylistByYtID(playlistID, title, description)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+
+	items, err := yt.GetPlaylistItems(playlistID, 50)
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"error": err.Error()})
+		return
+	}
+	for idx, it := range items {
+		// Extract DESCRIPTION, ORDER, P.LEVEL from description
+		parsedDesc, parsedOrder, parsedPLevel := services.ExtractWorkoutMeta(it.Description)
+		descToSave := parsedDesc
+		if descToSave == "" {
+			descToSave = it.Description
+		}
+		orderIndex := float64(idx)
+		if parsedOrder != nil {
+			orderIndex = float64(*parsedOrder)
+		}
+		pLevel := 0
+		if parsedPLevel != nil {
+			pLevel = *parsedPLevel
+		}
+		_, err := models.UpsertWytVideo(models.WytVideo{
+			YtID:         it.VideoID,
+			PlaylistID:   &playlist.ID,
+			Title:        it.Title,
+			Description:  descToSave,
+			ThumbnailURL: it.ThumbnailURL,
+			Duration:     0,
+			PLevel:       pLevel,
+			OrderIndex:   orderIndex,
+		})
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			return
+		}
+	}
+
+	c.JSON(http.StatusOK, gin.H{"playlist": playlist, "videos_count": len(items)})
+}
+
+type upsertWorkoutRequest struct {
+	Name        string `json:"name" binding:"required"`
+	UName       string `json:"uname"`
+	PlaylistID  string `json:"wyt_playlist_id" binding:"required"`
+	Description string `json:"description"`
+}
+
+// POST /workout/:day (YYYY-MM-DD)
+func upsertWorkoutForDay(c *gin.Context) {
+	dayStr := c.Param("day")
+	day, err := time.Parse("2006-01-02", dayStr)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid day format"})
+		return
+	}
+	var req upsertWorkoutRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	uname := req.UName
+	if uname == "" {
+		uname = sanitizeUname(req.Name)
+	}
+	w, err := models.UpsertWorkoutByDay(day, req.Name, uname, req.Description, req.PlaylistID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, w)
+}
+
+func sanitizeUname(s string) string {
+	b := strings.Builder{}
+	for _, r := range s {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+		}
+	}
+	out := b.String()
+	if out == "" {
+		return "workout"
+	}
+	return strings.ToLower(out)
+}
+
+// GET /workout/:day
+func getWorkoutForDay(c *gin.Context) {
+	dayStr := c.Param("day")
+	var day time.Time
+	var err error
+	if dayStr == "today" {
+		day, _ = time.Parse("2006-01-02", time.Now().Format("2006-01-02"))
+	} else {
+		day, err = time.Parse("2006-01-02", dayStr)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid day format"})
+			return
+		}
+	}
+
+	fmt.Println("day", day)
+	w, err := models.GetWorkoutByDay(day)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "workout not found"})
+		return
+	}
+	playlist, err := models.GetWytPlaylistByID(w.PlaylistID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	videos, err := models.ListWytVideosByPlaylist(playlist.ID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"workout": gin.H{
+			"day":         w.Day.Format("2006-01-02"),
+			"id":          w.ID,
+			"name":        w.Name,
+			"description": w.Description,
+			"playlist_id": w.PlaylistID,
+		},
+		"playlist": gin.H{
+			"id":          playlist.ID,
+			"ytid":        playlist.YtID,
+			"title":       playlist.Title,
+			"description": playlist.Description,
+			"videos":      videos,
+		},
+	})
+}
+
+// POST /workout/progress
+// Body: { workout_id, yt_video_id, event: [start|q_25|q_50|q_75|complete] }
+// Requires authentication (user_id from context)
+func upsertWorkoutProgress(c *gin.Context) {
+	userIDValue, exists := c.Get("user_id")
+	if !exists {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		return
+	}
+	userID, ok := userIDValue.(string)
+	if !ok || userID == "" {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		return
+	}
+
+	var body struct {
+		WorkoutID string `json:"workout_id" binding:"required"`
+		YtVideoID string `json:"yt_video_id" binding:"required"`
+		Event     string `json:"event" binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	if body.WorkoutID == "" || body.YtVideoID == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "workout_id and yt_video_id are required"})
+		return
+	}
+
+	event := strings.ToLower(body.Event)
+	startVal, q25Val, q50Val, q75Val, completeVal := 0, 0, 0, 0, 0
+	switch event {
+	case "start":
+		startVal = 1
+	case "q_25":
+		q25Val = 1
+	case "q_50":
+		q50Val = 1
+	case "q_75":
+		q75Val = 1
+	case "complete":
+		completeVal = 1
+	default:
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid event"})
+		return
+	}
+
+	err := models.UpsertWorkoutTrackingProgress(models.WorkoutTracking{
+		UserID:    userID,
+		WorkoutID: body.WorkoutID,
+		YtVideoID: body.YtVideoID,
+		Start:     startVal,
+		Q25:       q25Val,
+		Q50:       q50Val,
+		Q75:       q75Val,
+		Complete:  completeVal,
+	})
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"status": "ok"})
+}

@@ -67,7 +67,13 @@ func (p *Provider) UseModel(ctx context.Context, model *core.Model) error {
 func (p *Provider) Generate(ctx context.Context, opts *core.GenerateOptions) (*core.Message, error) {
 	p.logger.Info("Generate request received", "modelID", p.model.ID)
 
-	resp, err := p.client.Chat(ctx, &client.ChatRequest{
+	// resp, err := p.client.Chat(ctx, &client.ChatRequest{
+	// 	Model:    p.model.ID,
+	// 	Messages: opts.Messages,
+	// 	Tools:    opts.Tools,
+	// })
+
+	resp, err := p.client.Response(ctx, &client.ResponseRequest{
 		Model:    p.model.ID,
 		Messages: opts.Messages,
 		Tools:    opts.Tools,

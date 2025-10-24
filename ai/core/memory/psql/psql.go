@@ -5,38 +5,87 @@ import (
 	"bttb/db"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 )
 
 // PostgresMemoryBackend implements core.MemoryBackend using a Postgres table.
 type PostgresMemoryBackend struct {
-	tableName string
+	tableName      string
+	conversationID string
 }
 
 // NewPostgresMemoryBackend creates a new Postgres-backed memory store. If tableName is empty,
 // it defaults to "agent_messages". The constructor ensures the table exists.
-func NewPostgresMemoryBackend() *PostgresMemoryBackend {
+func NewPostgresMemoryBackend(conversationID string) *PostgresMemoryBackend {
 	tableName := "chat_messages"
-	pm := &PostgresMemoryBackend{tableName: tableName}
-	// pm.ensureTable()
+	pm := &PostgresMemoryBackend{tableName: tableName, conversationID: conversationID}
 	return pm
 }
 
-// func (p *PostgresMemoryBackend) ensureTable() {
-// 	query := fmt.Sprintf(`
-// 		CREATE TABLE IF NOT EXISTS %s (
-// 			id SERIAL PRIMARY KEY,
-// 			role TEXT NOT NULL,
-// 			content TEXT NOT NULL,
-// 			images JSONB,
-// 			tool_calls JSONB,
-// 			tool_result JSONB,
-// 			metadata JSONB,
-// 			created_at TIMESTAMP DEFAULT NOW()
-// 		)
-// 	`, p.tableName)
-// 	_, _ = db.DB.Exec(query)
-// }
+func (p *PostgresMemoryBackend) GetByID(id int64) (*core.Message, error) {
+	query := fmt.Sprintf(`
+        SELECT id, conversation_id, role, COALESCE(content, '') AS content,
+               images, tool_calls, tool_result, metadata, error
+        FROM %s
+        WHERE id = $1
+    `, p.tableName)
+
+	row := db.DB.QueryRow(query, id)
+
+	var m core.Message
+	var role string
+	var content string
+	var imagesJSON, toolCallsJSON, toolResultJSON, metadataJSON sql.NullString
+	var errText sql.NullString
+
+	if err := row.Scan(&m.ID, &m.ConversationID, &role, &content, &imagesJSON, &toolCallsJSON, &toolResultJSON, &metadataJSON, &errText); err != nil {
+		return nil, err
+	}
+
+	m.Role = core.MessageRole(role)
+	m.Content = content
+
+	if imagesJSON.Valid && imagesJSON.String != "" {
+		var images []*core.Image
+		if err := json.Unmarshal([]byte(imagesJSON.String), &images); err != nil {
+			return nil, err
+		}
+		m.Images = images
+	}
+
+	if toolCallsJSON.Valid && toolCallsJSON.String != "" {
+		var toolCalls []*core.ToolCall
+		if err := json.Unmarshal([]byte(toolCallsJSON.String), &toolCalls); err != nil {
+			return nil, err
+		}
+		m.ToolCalls = toolCalls
+	}
+
+	if toolResultJSON.Valid && toolResultJSON.String != "" {
+		var toolResult []*core.ToolResult
+		if err := json.Unmarshal([]byte(toolResultJSON.String), &toolResult); err != nil {
+			return nil, err
+		}
+		m.ToolResult = toolResult
+	}
+
+	if metadataJSON.Valid && metadataJSON.String != "" {
+		var metadata *core.Metadata
+		if err := json.Unmarshal([]byte(metadataJSON.String), &metadata); err != nil {
+			return nil, err
+		}
+		m.Metadata = metadata
+	}
+
+	if errText.Valid && errText.String != "" {
+		m.Error = errors.New(errText.String)
+	} else {
+		m.Error = nil
+	}
+
+	return &m, nil
+}
 
 // Add inserts one or more messages into the database.
 func (p *PostgresMemoryBackend) Add(m ...*core.Message) error {
@@ -157,11 +206,12 @@ func (p *PostgresMemoryBackend) Update(m *core.Message) error {
             tool_calls = $4,
             tool_result = $5,
             metadata = $6,
+            error = $7,
             updated_at = NOW()
-        WHERE id = $7%s
+        WHERE id = $8%s
     `, p.tableName, func() string {
 		if m.ConversationID != "" {
-			return " AND conversation_id = $8"
+			return " AND conversation_id = $9"
 		}
 		return ""
 	}())
@@ -183,6 +233,13 @@ func (p *PostgresMemoryBackend) Update(m *core.Message) error {
 		return err
 	}
 
+	var dbErr any
+	if m.Error != nil {
+		dbErr = m.Error.Error()
+	} else {
+		dbErr = nil
+	}
+
 	if m.ConversationID != "" {
 		_, err = db.DB.Exec(query,
 			string(m.Role),
@@ -191,6 +248,7 @@ func (p *PostgresMemoryBackend) Update(m *core.Message) error {
 			nullIfEmptyJSON(toolCallsJSON),
 			nullIfEmptyJSON(toolResultJSON),
 			nullIfEmptyJSON(metadataJSON),
+			dbErr,
 			m.ID,
 			m.ConversationID,
 		)
@@ -204,6 +262,7 @@ func (p *PostgresMemoryBackend) Update(m *core.Message) error {
 		nullIfEmptyJSON(toolCallsJSON),
 		nullIfEmptyJSON(toolResultJSON),
 		nullIfEmptyJSON(metadataJSON),
+		dbErr,
 		m.ID,
 	)
 	return err
@@ -216,20 +275,31 @@ func (p *PostgresMemoryBackend) GetMaxN(n int) ([]*core.Message, error) {
 	}
 
 	// Mirror array backend behavior: earliest N messages in chronological order
-	query := fmt.Sprintf(`
-        SELECT id, conversation_id, role, content, images, tool_calls, tool_result, metadata
-        FROM %s
-        ORDER BY created_at ASC
-        LIMIT $1
-    `, p.tableName)
+	// Strategy: prepend latest summary (if exists) as a system message, then
+	// return only unsummarized messages. This keeps the prompt compact.
 
-	rows, err := db.DB.Query(query, n)
+	// 1) Latest summary
+	var messages []*core.Message
+	// if latest, err := models.GetLatestConversationSummary(p.conversationID); err == nil && latest != nil && latest.Summary != "" {
+	// 	messages = append(messages, &core.Message{
+	// 		ConversationID: p.conversationID,
+	// 		Role:           core.SystemMessageRole,
+	// 		Content:        latest.Summary,
+	// 	})
+	// }
+
+	// 2) Unsummarized messages
+	rows, err := db.DB.Query(fmt.Sprintf(`
+		SELECT id, conversation_id, role, content, images, tool_calls, tool_result, metadata
+		FROM %s
+		WHERE conversation_id = $1 AND summarized = FALSE
+		ORDER BY created_at ASC
+	`, p.tableName), p.conversationID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 
-	messages := make([]*core.Message, 0, n)
 	for rows.Next() {
 		var id int64
 		var conversationID string

@@ -85,11 +85,18 @@ type Reasoning struct {
 	Status string
 }
 
+type ErrorInfo struct {
+	Error     string
+	Timestamp time.Time
+}
+
 // For timestamps, source info, etc.
 type Metadata struct {
 	Timestamp time.Time
 	Source    string
 	RequestID int
+
+	Errors []ErrorInfo
 
 	ProviderProperties map[string]string
 }

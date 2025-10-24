@@ -14,3 +14,16 @@ type ChatResponse struct {
 	Message core.Message
 	Model   string
 }
+
+// ResponseRequest represents a request to the Responses API
+type ResponseRequest struct {
+	Model    string
+	Messages []*core.Message
+	Tools    []*core.Tool
+}
+
+// ResponseResponse represents a response from the Responses API
+type ResponseResponse struct {
+	Message core.Message
+	Model   string
+}

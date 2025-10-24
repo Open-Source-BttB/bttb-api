@@ -22,7 +22,8 @@ import (
 func requestMagicLink(c *gin.Context) {
 	var emailHash models.EmailHash
 	var req struct {
-		Email string `json:"email" binding:"required,email"`
+		Email      string `json:"email" binding:"required,email"`
+		ReturnHash bool   `json:"return_hash"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"message": "Invalid email request", "error": err.Error()})
@@ -45,7 +46,7 @@ func requestMagicLink(c *gin.Context) {
 	emailHash.Hash = hash
 	emailHash.ExpiresAt = time.Now().Add(time.Duration(templates.EXPIRATION_TIME_HOURS) * time.Hour)
 	if err := emailHash.Save(); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to save email hash"})
+		c.AbortWithError(http.StatusInternalServerError, err)
 		return
 	}
 
@@ -66,6 +67,12 @@ func requestMagicLink(c *gin.Context) {
 
 	// Send email in background (non-blocking) with both HTML and text content
 	jobs.SendEmailJobWithTemplate(emailHash.Email, "🎯🤖 Sign in to BTTB AI", textContent, htmlContent)
+
+	// Testing helper: optionally return the hash so API tests can complete the flow without email
+	if req.ReturnHash {
+		c.JSON(http.StatusOK, gin.H{"message": "Magic link generated", "hash": emailHash.Hash})
+		return
+	}
 
 	c.JSON(http.StatusOK, gin.H{"message": "Magic link sent to your email"})
 }

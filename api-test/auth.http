@@ -1,12 +1,15 @@
-POST http://localhost:8001/auth/request-magic-link
+### Request magic link
+# @name requestMagic
+POST {{host}}/auth/request-magic-link
 Content-Type: application/json
 
 {
-    "email": "test@example.com"
+    "email": "marius.cososchi@gmail.com",
+    "return_hash": true
 }
 
 ###
-
-GET http://localhost:8001/auth/magic-link?hash=5ec5249acb5bc34e99ed075f31646b221d8866e5bc5f5092e317df314589799f
+@magicLinkHash = {{requestMagic.response.body.hash}}
+GET {{host}}/auth/magic-link?hash={{magicLinkHash}}
 
 ###

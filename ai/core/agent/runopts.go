@@ -12,6 +12,7 @@ import (
 type RunOptions struct {
 	Input          string
 	ConversationID string
+	RetryMessageID int64
 	StopCondition  AgentStopCondition
 	Images         []*core.Image
 	RunErrs        []error
@@ -24,6 +25,12 @@ type RunOptionFunc func(*RunOptions)
 func WithInput(input string) RunOptionFunc {
 	return func(opts *RunOptions) {
 		opts.Input = input
+	}
+}
+
+func WithRetry(messageID int64) RunOptionFunc {
+	return func(opts *RunOptions) {
+		opts.RetryMessageID = messageID
 	}
 }
 
@@ -45,7 +52,6 @@ func WithImagePath(path string) RunOptionFunc {
 		// Read the file
 		fileBytes, err := os.ReadFile(path)
 		if err != nil {
-
 			panic(err)
 		}
 

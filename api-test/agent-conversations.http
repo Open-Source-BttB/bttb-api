@@ -1,0 +1,24 @@
+### Ensure there is an agent to use (create one)
+# @name createAgentForConvs
+POST {{host}}/agents
+Content-Type: application/json
+
+{
+  "name": "Conv Agent",
+  "description": "Agent for conversation tests"
+}
+
+### Create a conversation for that agent
+# @name createConvForAgent
+POST {{host}}/chat/conversations
+Content-Type: application/json
+
+{
+  "name": "Conversation for agent",
+  "agent_id": "{{createAgentForConvs.response.body.id}}"
+}
+
+### List conversations for the agent (current user)
+GET {{host}}/agents/45ad25e4-9c10-4cf6-b3c1-842b2c2b345e/conversations
+
+

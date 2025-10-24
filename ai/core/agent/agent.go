@@ -6,13 +6,17 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"strconv"
 	"sync"
+	"time"
 
 	"github.com/go-logr/logr"
 
 	"bttb/ai/core"
 	"bttb/ai/core/agent/bootstrap"
 	"bttb/ai/core/memory/array"
+	"bttb/jobs"
+	"bttb/models"
 )
 
 // Agent represents a basic AI agent with its configuration and state
@@ -131,108 +135,105 @@ func (a *Agent) addVecStoreTools() {
 }
 
 // Run implements the main agent loop
-func (a *Agent) Run(ctx context.Context, opts ...RunOptionFunc) (*AgentRunAggregator, error) {
-	// Initialize with default options
-	runOpts := &RunOptions{
-		Input:         "Execute given tasks.",
-		StopCondition: DefaultStopCondition,
-		Images:        []*core.Image{},
-	}
+// func (a *Agent) Run(ctx context.Context, opts ...RunOptionFunc) (*AgentRunAggregator, error) {
+// 	// Initialize with default options
+// 	runOpts := &RunOptions{
+// 		Input:         "Execute given tasks.",
+// 		StopCondition: DefaultStopCondition,
+// 		Images:        []*core.Image{},
+// 	}
 
-	// Apply all option functions
-	for _, opt := range opts {
-		opt(runOpts)
-	}
+// 	// Apply all option functions
+// 	for _, opt := range opts {
+// 		opt(runOpts)
+// 	}
 
-	var id uint32 = 0
-	a.prepareMemory(id)
+// 	var id uint32 = 0
+// 	a.prepareMemory(id)
 
-	agg := NewAgentRunAggregator()
-	m := &core.Message{
-		ConversationID: runOpts.ConversationID,
-		Role:           core.UserMessageRole,
-		Content:        runOpts.Input,
-		Images:         runOpts.Images,
-		ToolCalls:      nil,
-		ToolResult:     nil,
-		Metadata:       nil,
-	}
-	agg.Push(m)
+// 	agg := NewAgentRunAggregator()
+// 	m := &core.Message{
+// 		ConversationID: runOpts.ConversationID,
+// 		Role:           core.UserMessageRole,
+// 		Content:        runOpts.Input,
+// 		Images:         runOpts.Images,
+// 	}
+// 	agg.Push(m)
 
-	err := a.mem.AddOne(m)
-	if err != nil {
-		panic(err)
-	}
+// 	err := a.mem.AddOne(m)
+// 	if err != nil {
+// 		panic(err)
+// 	}
 
-	for {
-		a.logger.V(1).Info("retrieving messages from memory backend")
-		messages, err := a.mem.GetMaxN(a.memoryWindowContext)
-		if err != nil {
-			panic(err)
-		}
+// 	for {
+// 		a.logger.V(1).Info("retrieving messages from memory backend")
+// 		messages, err := a.mem.GetMaxN(a.memoryWindowContext)
+// 		if err != nil {
+// 			panic(err)
+// 		}
 
-		a.logger.V(1).Info("sending messages", "messages", messages)
+// 		a.logger.V(1).Info("sending messages", "messages", messages)
 
-		respMessage, respErr := a.SendMessages(ctx, messages)
-		agg.Push(respMessage)
-		if respErr != nil {
-			return agg, respErr
-		}
+// 		respMessage, respErr := a.SendMessages(ctx, messages)
+// 		agg.Push(respMessage)
+// 		if respErr != nil {
+// 			return agg, respErr
+// 		}
 
-		a.logger.V(1).Info("response message", "message", respMessage)
+// 		a.logger.V(1).Info("response message", "message", respMessage)
 
-		err = a.mem.AddOne(respMessage)
-		if err != nil {
-			panic(err)
-		}
+// 		err = a.mem.AddOne(respMessage)
+// 		if err != nil {
+// 			panic(err)
+// 		}
 
-		// Check stop condition
-		if runOpts.StopCondition(agg) {
-			a.logger.V(1).Info("reached stop condition", "steps", len(agg.Messages))
-			return agg, nil
-		}
+// 		// Check stop condition
+// 		if runOpts.StopCondition(agg) {
+// 			a.logger.V(1).Info("reached stop condition", "steps", len(agg.Messages))
+// 			return agg, nil
+// 		}
 
-		// Check max steps
-		if len(agg.Messages) >= a.maxSteps {
-			a.logger.V(-1).Info("exceeded max steps", "steps", len(agg.Messages))
-			return agg, fmt.Errorf("exceeded maximum steps: %d - %d", len(agg.Messages), a.maxSteps)
-		}
+// 		// Check max steps
+// 		if len(agg.Messages) >= a.maxSteps {
+// 			a.logger.V(-1).Info("exceeded max steps", "steps", len(agg.Messages))
+// 			return agg, fmt.Errorf("exceeded maximum steps: %d - %d", len(agg.Messages), a.maxSteps)
+// 		}
 
-		// Call tools if tool calls were present
-		if len(respMessage.ToolCalls) > 0 {
-			toolResponses := a.executeToolCallsParallel(ctx, respMessage.ToolCalls)
-			agg.Push(&core.Message{
-				ToolResult: toolResponses,
-			})
-			a.mem.AddOne(&core.Message{
-				ToolResult: toolResponses,
-			})
-		}
-	}
-}
+// 		// Call tools if tool calls were present
+// 		if len(respMessage.ToolCalls) > 0 {
+// 			toolResponses := a.executeToolCallsParallel(ctx, respMessage.ToolCalls)
+// 			agg.Push(&core.Message{
+// 				ToolResult: toolResponses,
+// 			})
+// 			a.mem.AddOne(&core.Message{
+// 				ToolResult: toolResponses,
+// 			})
+// 		}
+// 	}
+// }
 
-func (a *Agent) prepareMemory(id uint32) {
-	messages, err := a.mem.GetMaxN(1)
-	if err != nil {
-		panic(err)
-	}
-	if len(messages) > 0 {
-		return
-	}
+// func (a *Agent) prepareMemory(id uint32) {
+// 	messages, err := a.mem.GetMaxN(1)
+// 	if err != nil {
+// 		panic(err)
+// 	}
+// 	if len(messages) > 0 {
+// 		return
+// 	}
 
-	sysM := &core.Message{
-		Role:       core.SystemMessageRole,
-		Content:    a.systemPrompt,
-		Images:     nil,
-		ToolCalls:  nil,
-		ToolResult: nil,
-		Metadata:   nil,
-	}
-	err = a.mem.Add(sysM)
-	if err != nil {
-		panic(err)
-	}
-}
+// 	sysM := &core.Message{
+// 		Role:       core.SystemMessageRole,
+// 		Content:    a.systemPrompt,
+// 		Images:     nil,
+// 		ToolCalls:  nil,
+// 		ToolResult: nil,
+// 		Metadata:   nil,
+// 	}
+// 	err = a.mem.Add(sysM)
+// 	if err != nil {
+// 		panic(err)
+// 	}
+// }
 
 type StreamRunnerResults struct {
 	AggChan   <-chan AgentRunAggregator
@@ -241,26 +242,16 @@ type StreamRunnerResults struct {
 	ErrChan   <-chan error
 }
 
-// RunStream supports a streaming channel from a provider
-// EXPLANATION:
-//
-// Where & how is the next request sent back to the model after a tool call?
-//
-// This happens **by design of the control loop within the goroutine** in RunStream.
-// Specifically, after the model returns a tool call (i.e. the assistant's message in respMessage.ToolCalls),
-// we call the tool(s), add the results to memory, and then naturally the outer `for` loop repeats.
-// In each loop iteration, we re-gather all messages from memory and send them to the LLM/model again.
-// This cycle continues (LLM->tool->LLM->...) until the stop condition or error triggers.
-//
-// The relevant section is marked below.
-//
-// ---- CODE ----
-
+// RunStream runs the agent and streams the results
+// @param ctx context.Context
+// @param opts ...RunOptionFunc
+// @return *StreamRunnerResults
 func (a *Agent) RunStream(ctx context.Context, opts ...RunOptionFunc) *StreamRunnerResults {
 	// Initialize with default options
 	runOpts := &RunOptions{
 		Input:          "Execute given tasks.",
 		ConversationID: "",
+		RetryMessageID: 0,
 		StopCondition:  DefaultStopCondition,
 		Images:         []*core.Image{},
 	}
@@ -285,16 +276,28 @@ func (a *Agent) RunStream(ctx context.Context, opts ...RunOptionFunc) *StreamRun
 
 	// init aggregator and memory with the initial user message
 	agg := NewAgentRunAggregator()
-	m := &core.Message{
-		ConversationID: runOpts.ConversationID,
-		Role:           core.UserMessageRole,
-		Content:        runOpts.Input,
-		Images:         runOpts.Images,
-	}
-	agg.Push(m)
-	err := a.mem.Add(m)
-	if err != nil {
-		panic(err)
+	var retryMessage *core.Message = nil
+	if runOpts.RetryMessageID != 0 {
+		var getErr error
+		retryMessage, getErr = a.mem.GetByID(runOpts.RetryMessageID)
+		a.logger.V(1).Info("retrieved retry message", "retryMessage", retryMessage)
+		if getErr != nil {
+			panic(getErr)
+		}
+		runOpts.RetryMessageID = 0
+		agg.Push(retryMessage)
+	} else {
+		m := &core.Message{
+			ConversationID: runOpts.ConversationID,
+			Role:           core.UserMessageRole,
+			Content:        runOpts.Input,
+			Images:         runOpts.Images,
+		}
+		agg.Push(m)
+		err := a.mem.Add(m)
+		if err != nil {
+			panic(err)
+		}
 	}
 
 	a.logger.V(1).Info("kicking run streamer")
@@ -302,6 +305,7 @@ func (a *Agent) RunStream(ctx context.Context, opts ...RunOptionFunc) *StreamRun
 	go func() {
 		defer close(outAggChan)
 		defer close(outDeltaChan)
+		defer close(outPartChan)
 		defer close(outErrChan)
 
 		// This select block sends the initial state of the aggregator containing the conversation so far
@@ -367,7 +371,6 @@ func (a *Agent) RunStream(ctx context.Context, opts ...RunOptionFunc) *StreamRun
 						continue
 					}
 					if msg != nil {
-						a.logger.Info("received message ", "msg", msg)
 						localMessage = msg
 					}
 
@@ -451,7 +454,52 @@ func (a *Agent) RunStream(ctx context.Context, opts ...RunOptionFunc) *StreamRun
 						panic(err)
 					}
 				}
-				a.logger.V(1).Info("added message to aggregator and memory", "msg", respMessage)
+
+				if retryMessage != nil {
+					a.logger.V(1).Info("updating retry message", "retryMessage", retryMessage)
+					var errString string
+					if retryMessage.Error != nil {
+						errString = retryMessage.Error.Error()
+					} else if respErr != nil {
+						errString = respErr.Error()
+					} else {
+						errString = "Unknown error"
+					}
+
+					// Move error to Metadata.Errors for debug, then clear Error
+					if retryMessage.Metadata == nil {
+						retryMessage.Metadata = &core.Metadata{}
+					}
+					if retryMessage.Metadata.Errors == nil {
+						retryMessage.Metadata.Errors = []core.ErrorInfo{}
+					}
+					retryMessage.Metadata.Errors = append(retryMessage.Metadata.Errors, core.ErrorInfo{
+						Error:     errString,
+						Timestamp: time.Now(),
+					})
+					retryMessage.Error = nil // Clear the .Error field
+
+					a.logger.V(1).Info("added error to retryMessage.Metadata.Errors", "errString", errString)
+					a.logger.V(1).Info("updating retry message in memory", "retryMessage", retryMessage)
+					err = a.mem.Update(retryMessage)
+					if err != nil {
+						panic(err)
+					}
+					retryMessage = nil
+				}
+
+				// Summarization trigger: if unsummarized messages exceed threshold, enqueue job
+				threshold := 3
+				if v := os.Getenv("SUMMARY_TURN_THRESHOLD"); v != "" {
+					if iv, err := strconv.Atoi(v); err == nil && iv > 0 {
+						threshold = iv
+					}
+				}
+				// Count unsummarized messages quickly
+				unsum, _ := models.ListUnsummarized(runOpts.ConversationID, 1000)
+				if len(unsum) >= threshold {
+					jobs.EnqueueSummarizeConversation(runOpts.ConversationID)
+				}
 
 				select {
 				case outAggChan <- *agg:
@@ -463,6 +511,14 @@ func (a *Agent) RunStream(ctx context.Context, opts ...RunOptionFunc) *StreamRun
 			// If there was an error, return
 			if respErr != nil {
 				// The loop stops here if any error occurred while streaming the response.
+				lastmessage := messages[len(messages)-1]
+				if lastmessage.ID != 0 {
+					lastmessage.Error = respErr
+					err = a.mem.Update(lastmessage)
+					if err != nil {
+						panic(err)
+					}
+				}
 				return
 			}
 

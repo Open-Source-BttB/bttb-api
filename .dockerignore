@@ -1,0 +1,15 @@
+
+api-test/
+examples/
+
+.git
+.vscode
+.idea
+.env*
+!.env.example
+tmp/
+
+Dockerfile
+Dockerfile.local
+docker-compose.yml
+.dockerignore

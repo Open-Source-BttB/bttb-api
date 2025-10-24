@@ -8,6 +8,8 @@ type MemoryBackend interface {
 
 	Update(m *Message) error
 
+	GetByID(id int64) (*Message, error)
+
 	// GetMaxN gets the backend's last N messages
 	GetMaxN(n int) ([]*Message, error)
 

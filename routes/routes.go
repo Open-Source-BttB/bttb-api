@@ -12,6 +12,7 @@ import (
 // @return The routes
 // @return An error if the routes are not registered
 func RegisterRoutes(server *gin.Engine) {
+	server.Use(middlewares.ErrorHandler())
 	server.GET("/events", getEvents)
 	server.POST("/events", createEvent)
 	server.GET("/events/:id", getEvent)
@@ -29,9 +30,66 @@ func RegisterRoutes(server *gin.Engine) {
 	authenticated.GET("/user", getAuthenticatedUser)
 	authenticated.GET("/user/:id", getUserByID)
 	authenticated.PATCH("/user/me", updateAuthenticatedUser)
-	authenticated.POST("/chat/turn-response", turnResponse)
 
-	// server.GET("/health", health)
+	authenticated.GET("/agents", listAgents)
+	authenticated.GET("/agents/:id/conversations", listFolderContent)
+	authenticated.GET("/agents/:id", getAgent)
+	authenticated.POST("/agents", createAgent)
+	authenticated.PATCH("/agents/:id", updateAgent)
+	authenticated.DELETE("/agents/:id", deleteAgent)
+
+	// folder/content route (short form; pass agent_id via query and optional folder_id)
+	authenticated.GET("/folders", listFolders)
+	authenticated.POST("/folders", createFolder)
+	authenticated.PATCH("/folders/:folder_id", updateFolder)
+	authenticated.POST("/folders/:folder_id/move", moveFolderToParent)
+	authenticated.DELETE("/folders/:folder_id", deleteFolder)
+
+	// chat conversations
+	authenticated.POST("/conversations/:id/turn-response", turnResponse)
+	authenticated.POST("/conversations", createConversation)
+	authenticated.GET("/conversations/:id", getConversation)
+	authenticated.PATCH("/conversations/:id", updateConversation)
+	authenticated.POST("/conversations/:id/move", moveConversationToFolder)
+	authenticated.DELETE("/conversations/:id", deleteConversation)
+
+	// chat messages
+	authenticated.GET("/conversations/:id/messages", listMessages)
+	authenticated.POST("/conversations/:id/messages", createMessage)
+	authenticated.GET("/messages/:id", getMessage)
+	authenticated.PATCH("/messages/:id", updateMessage)
+	authenticated.DELETE("/messages/:id", deleteMessage)
+
+	// surveys
+	authenticated.GET("/surveys", listSurveys)
+	authenticated.POST("/surveys", createSurvey)
+	authenticated.PATCH("/surveys/:id", updateSurvey)
+	authenticated.DELETE("/surveys/:id", deleteSurvey)
+	authenticated.GET("/surveys/:id/full", getSurveyFull)
+
+	authenticated.GET("/surveys/:id/questions", listSurveyQuestions)
+	authenticated.POST("/surveys/:id/questions", createSurveyQuestion)
+	authenticated.PATCH("/surveys/:id/questions/:question_id", updateSurveyQuestion)
+	authenticated.DELETE("/surveys/:id/questions/:question_id", deleteSurveyQuestion)
+
+	authenticated.GET("/surveys/:id/questions/:question_id/options", listSurveyQuestionOptions)
+	authenticated.POST("/surveys/:id/questions/:question_id/options", createSurveyQuestionOption)
+	authenticated.PATCH("/surveys/:id/questions/:question_id/options/:option_id", updateSurveyQuestionOption)
+	authenticated.DELETE("/surveys/:id/questions/:question_id/options/:option_id", deleteSurveyQuestionOption)
+
+	authenticated.POST("/surveys/start", startSurvey)
+	authenticated.POST("/surveys/answer", upsertAnswer)
+	authenticated.GET("/surveys/taken/:survey_taken_id/progress", getSurveyProgress)
+	authenticated.POST("/surveys/taken/:survey_taken_id/complete", completeSurvey)
+
+	// workouts and youtube processing
+	authenticated.POST("/wytprocess", processWytPlaylist)
+	authenticated.POST("/workout/:day", upsertWorkoutForDay)
+	authenticated.GET("/workout/:day", getWorkoutForDay)
+	authenticated.POST("/workout/progress", upsertWorkoutProgress)
+
+	// health check
+	server.GET("/health", checkHealth)
 
 	// r.HandleFunc("/auth/request-magic-link", handlers.RequestMagicLink(dbConnection, awsConfig)).Methods("POST")
 	// r.HandleFunc("/auth/magic-link", handlers.MagicLinkHandler(dbConnection)).Methods("GET")

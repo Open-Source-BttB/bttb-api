@@ -1,0 +1,32 @@
+### List agents available to the authenticated user
+GET {{host}}/agents
+
+### Create an agent
+# @name createAgent
+POST {{host}}/agents
+Content-Type: application/json
+
+{
+  "name": "Test Agent",
+  "description": "A test agent created by agents.http",
+  "personality": "Helpful and concise",
+  "is_public": true,
+  "is_marketplace": false
+}
+
+### Get created agent by id
+GET {{host}}/agents/{{createAgent.response.body.id}}
+
+### Update the agent
+PATCH {{host}}/agents/{{createAgent.response.body.id}}
+Content-Type: application/json
+
+{
+  "description": "Updated description",
+  "is_public": false
+}
+
+### Delete the agent
+DELETE {{host}}/agents/{{createAgent.response.body.id}}
+
+
