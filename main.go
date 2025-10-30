@@ -25,12 +25,11 @@ func main() {
 	server := gin.Default()
 
 	config := cors.DefaultConfig()
-	// config.AllowOrigins = []string{
-	// 	"https://bttb.ai",
-	// 	"http://localhost:3000",
-	// }
 	config.AllowOrigins = []string{
-		"*",
+		"https://w3.bttb.ai",
+		"https://www.bttb.ai",
+		"https://bttb.ai",
+		"http://localhost:3000",
 	}
 	config.AllowAllOrigins = false
 	config.AllowCredentials = true
