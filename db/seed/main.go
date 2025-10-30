@@ -44,6 +44,7 @@ func main() {
 
 	// Register seeds here
 	runSeed("surveys", seedSurveys)
+	runSeed("librarian_agent", seedLibrarianAgent)
 
 	if err := tx.Commit(); err != nil {
 		log.Fatalf("Could not commit transaction: %v", err)

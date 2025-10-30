@@ -3,6 +3,7 @@ package models
 import (
 	"bttb/db"
 	"database/sql"
+	"fmt"
 	"time"
 )
 
@@ -71,5 +72,49 @@ func ListUserMemories(userID string, limit int, agentID string) ([]Memory, error
 		}
 		items = append(items, m)
 	}
+
+	// Prepare a statement to efficiently lookup user info
+	userStmt, err := db.DB.Prepare(`
+        SELECT id, first_name, last_name, age, sex
+        FROM users
+        WHERE id = $1
+        LIMIT 1
+    `)
+	if err != nil {
+		fmt.Println("Error preparing user statement:", err)
+		// Just return what we have so far if we can't prep statement.
+		return items, nil
+	}
+	defer userStmt.Close()
+
+	// Query user info
+	var uid, firstName, lastName, sex string
+	var age sql.NullInt64
+	err = userStmt.QueryRow(userID).Scan(&uid, &firstName, &lastName, &age, &sex)
+	if err != nil {
+		fmt.Println("Error querying user info:", err)
+		return items, nil
+	}
+
+	// User data was pulled successfully and we append it to the return items.
+	memStr := "User info:"
+	if firstName != "" {
+		memStr += " " + firstName
+	}
+	if age.Valid {
+		memStr += ", Age " + fmt.Sprintf("%d", age.Int64)
+	}
+	if sex != "" {
+		memStr += ", " + sex
+	}
+
+	userMemory := Memory{
+		UserID:         uid,
+		AgentID:        nil,
+		ConversationID: nil,
+		Memory:         memStr,
+	}
+	items = append(items, userMemory)
+
 	return items, nil
 }

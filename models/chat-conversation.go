@@ -3,26 +3,28 @@ package models
 import (
 	"bttb/db"
 	"database/sql"
+	"encoding/json"
 	"time"
 )
 
 type ChatConversation struct {
-	ID        string    `json:"id"`
-	UserID    string    `json:"user_id"`
-	AgentID   string    `json:"agent_id"`
-	FolderID  *string   `json:"folder_id,omitempty"`
-	Name      string    `json:"name"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	ID        string          `json:"id"`
+	UserID    string          `json:"user_id"`
+	AgentID   string          `json:"agent_id"`
+	FolderID  *string         `json:"folder_id,omitempty"`
+	Name      string          `json:"name"`
+	Metadata  json.RawMessage `json:"metadata,omitempty"`
+	CreatedAt time.Time       `json:"created_at"`
+	UpdatedAt time.Time       `json:"updated_at"`
 }
 
 // Save inserts a new chat_conversations row. If AgentID is empty, it fabricates
 // a valid UUID via gen_random_uuid() in Postgres.
 func (c *ChatConversation) Save() error {
 	query := `
-		INSERT INTO chat_conversations (user_id, agent_id, folder_id, name)
-		VALUES ($1, COALESCE($2::uuid, gen_random_uuid()), $3, $4)
-		RETURNING id, agent_id, created_at, updated_at
+		INSERT INTO chat_conversations (user_id, agent_id, folder_id, name, metadata)
+		VALUES ($1, COALESCE($2::uuid, gen_random_uuid()), $3, $4, $5::jsonb)
+		RETURNING id, agent_id, created_at, updated_at, metadata
 	`
 
 	var agentIDParam any
@@ -42,8 +44,53 @@ func (c *ChatConversation) Save() error {
 		folderIDParam = sql.NullString{String: *c.FolderID, Valid: true}
 	}
 
-	row := db.DB.QueryRow(query, c.UserID, agentIDParam, folderIDParam, nameParam)
-	return row.Scan(&c.ID, &c.AgentID, &c.CreatedAt, &c.UpdatedAt)
+	// Metadata may be nil; database/sql will pass NULL
+	row := db.DB.QueryRow(query, c.UserID, agentIDParam, folderIDParam, nameParam, c.Metadata)
+	var metaBytes []byte
+	if err := row.Scan(&c.ID, &c.AgentID, &c.CreatedAt, &c.UpdatedAt, &metaBytes); err != nil {
+		return err
+	}
+	if len(metaBytes) > 0 {
+		c.Metadata = json.RawMessage(metaBytes)
+	}
+	return nil
+}
+
+// SaveTx inserts a new chat_conversations row within the provided transaction.
+// Mirrors Save() but executes via the given sql.Tx.
+func (c *ChatConversation) SaveTx(tx *sql.Tx) error {
+	query := `
+        INSERT INTO chat_conversations (user_id, agent_id, folder_id, name, metadata)
+        VALUES ($1, COALESCE($2::uuid, gen_random_uuid()), $3, $4, $5::jsonb)
+        RETURNING id, agent_id, created_at, updated_at, metadata
+    `
+
+	var agentIDParam any
+	if c.AgentID == "" {
+		agentIDParam = nil
+	} else {
+		agentIDParam = c.AgentID
+	}
+
+	var nameParam sql.NullString
+	if c.Name != "" {
+		nameParam = sql.NullString{String: c.Name, Valid: true}
+	}
+
+	var folderIDParam sql.NullString
+	if c.FolderID != nil && *c.FolderID != "" {
+		folderIDParam = sql.NullString{String: *c.FolderID, Valid: true}
+	}
+
+	row := tx.QueryRow(query, c.UserID, agentIDParam, folderIDParam, nameParam, c.Metadata)
+	var metaBytes []byte
+	if err := row.Scan(&c.ID, &c.AgentID, &c.CreatedAt, &c.UpdatedAt, &metaBytes); err != nil {
+		return err
+	}
+	if len(metaBytes) > 0 {
+		c.Metadata = json.RawMessage(metaBytes)
+	}
+	return nil
 }
 
 // Update updates mutable fields and bumps updated_at
@@ -53,8 +100,9 @@ func (c *ChatConversation) Update() error {
 		SET agent_id = COALESCE($1::uuid, agent_id),
 			folder_id = $2,
 			name = $3,
+			metadata = $4::jsonb,
 			updated_at = NOW()
-		WHERE id = $4
+		WHERE id = $5
 		RETURNING updated_at
 	`
 
@@ -75,7 +123,7 @@ func (c *ChatConversation) Update() error {
 		folderIDParam = sql.NullString{String: *c.FolderID, Valid: true}
 	}
 
-	row := db.DB.QueryRow(query, agentIDParam, folderIDParam, nameParam, c.ID)
+	row := db.DB.QueryRow(query, agentIDParam, folderIDParam, nameParam, c.Metadata, c.ID)
 	return row.Scan(&c.UpdatedAt)
 }
 
@@ -104,7 +152,7 @@ func (c *ChatConversation) MoveToFolder(folderID *string) error {
 // GetChatConversationByID fetches a conversation by id
 func GetChatConversationByID(id string) (*ChatConversation, error) {
 	query := `
-		SELECT id, user_id, agent_id, folder_id, name, created_at, updated_at
+		SELECT id, user_id, agent_id, folder_id, name, metadata, created_at, updated_at
 		FROM chat_conversations
 		WHERE id = $1
 	`
@@ -112,7 +160,8 @@ func GetChatConversationByID(id string) (*ChatConversation, error) {
 	var c ChatConversation
 	var nameParam sql.NullString
 	var folderID sql.NullString
-	if err := row.Scan(&c.ID, &c.UserID, &c.AgentID, &folderID, &nameParam, &c.CreatedAt, &c.UpdatedAt); err != nil {
+	var metaBytes []byte
+	if err := row.Scan(&c.ID, &c.UserID, &c.AgentID, &folderID, &nameParam, &metaBytes, &c.CreatedAt, &c.UpdatedAt); err != nil {
 		return nil, err
 	}
 	if nameParam.Valid {
@@ -123,6 +172,9 @@ func GetChatConversationByID(id string) (*ChatConversation, error) {
 		f := folderID.String
 		c.FolderID = &f
 	}
+	if len(metaBytes) > 0 {
+		c.Metadata = json.RawMessage(metaBytes)
+	}
 	return &c, nil
 }
 
@@ -132,7 +184,7 @@ func GetChatConversationsByUserID(userID string, limit int) ([]ChatConversation,
 		limit = 50
 	}
 	query := `
-		SELECT id, user_id, agent_id, folder_id, name, created_at, updated_at
+		SELECT id, user_id, agent_id, folder_id, name, metadata, created_at, updated_at
 		FROM chat_conversations
 		WHERE user_id = $1
 		ORDER BY updated_at DESC
@@ -149,7 +201,8 @@ func GetChatConversationsByUserID(userID string, limit int) ([]ChatConversation,
 		var c ChatConversation
 		var nameParam sql.NullString
 		var folderID sql.NullString
-		if err := rows.Scan(&c.ID, &c.UserID, &c.AgentID, &folderID, &nameParam, &c.CreatedAt, &c.UpdatedAt); err != nil {
+		var metaBytes []byte
+		if err := rows.Scan(&c.ID, &c.UserID, &c.AgentID, &folderID, &nameParam, &metaBytes, &c.CreatedAt, &c.UpdatedAt); err != nil {
 			return nil, err
 		}
 		if nameParam.Valid {
@@ -159,6 +212,9 @@ func GetChatConversationsByUserID(userID string, limit int) ([]ChatConversation,
 		if folderID.Valid {
 			f := folderID.String
 			c.FolderID = &f
+		}
+		if len(metaBytes) > 0 {
+			c.Metadata = json.RawMessage(metaBytes)
 		}
 		list = append(list, c)
 	}
@@ -171,7 +227,7 @@ func GetAgentConversations(userID string, agentID string, limit int) ([]ChatConv
 		limit = 50
 	}
 	query := `
-        SELECT id, user_id, agent_id, folder_id, name, created_at, updated_at
+		SELECT id, user_id, agent_id, folder_id, name, metadata, created_at, updated_at
         FROM chat_conversations
         WHERE user_id = $1 AND agent_id = $2
         ORDER BY updated_at DESC
@@ -188,7 +244,8 @@ func GetAgentConversations(userID string, agentID string, limit int) ([]ChatConv
 		var c ChatConversation
 		var nameParam sql.NullString
 		var folderID sql.NullString
-		if err := rows.Scan(&c.ID, &c.UserID, &c.AgentID, &folderID, &nameParam, &c.CreatedAt, &c.UpdatedAt); err != nil {
+		var metaBytes []byte
+		if err := rows.Scan(&c.ID, &c.UserID, &c.AgentID, &folderID, &nameParam, &metaBytes, &c.CreatedAt, &c.UpdatedAt); err != nil {
 			return nil, err
 		}
 		if nameParam.Valid {
@@ -198,6 +255,9 @@ func GetAgentConversations(userID string, agentID string, limit int) ([]ChatConv
 		if folderID.Valid {
 			f := folderID.String
 			c.FolderID = &f
+		}
+		if len(metaBytes) > 0 {
+			c.Metadata = json.RawMessage(metaBytes)
 		}
 		list = append(list, c)
 	}

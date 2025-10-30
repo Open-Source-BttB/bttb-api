@@ -60,6 +60,40 @@ func (m *ChatMessage) Save() error {
 	return nil
 }
 
+// SaveTx inserts a new chat_messages row within the provided transaction.
+func (m *ChatMessage) SaveTx(tx *sql.Tx) error {
+	query := `
+        INSERT INTO chat_messages (conversation_id, role, content, summarized, summarized_at, images, tool_calls, tool_result, metadata, error)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+        RETURNING id, created_at, updated_at
+    `
+
+	imagesJSON, _ := json.Marshal(m.Images)
+	toolCallsJSON, _ := json.Marshal(m.ToolCalls)
+	toolResultJSON, _ := json.Marshal(m.ToolResult)
+	metadataJSON, _ := json.Marshal(m.Metadata)
+
+	var createdAt, updatedAt time.Time
+	row := tx.QueryRow(query,
+		m.ConversationID,
+		m.Role,
+		m.Content,
+		m.Summarized,
+		m.SummarizedAt,
+		nullIfEmptyJSON(imagesJSON),
+		nullIfEmptyJSON(toolCallsJSON),
+		nullIfEmptyJSON(toolResultJSON),
+		nullIfEmptyJSON(metadataJSON),
+		m.Error,
+	)
+	if err := row.Scan(&m.ID, &createdAt, &updatedAt); err != nil {
+		return err
+	}
+	m.CreatedAt = createdAt
+	m.UpdatedAt = updatedAt
+	return nil
+}
+
 func GetChatMessageByID(id int64) (*ChatMessage, error) {
 	query := `
 		SELECT id, conversation_id, role, content, summarized, summarized_at, images, tool_calls, tool_result, metadata, error, created_at, updated_at

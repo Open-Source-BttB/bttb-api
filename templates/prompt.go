@@ -26,6 +26,32 @@ Make the summary concise but complete. Focus on what will be helpful to remember
 Keep ≤ %s tokens.
 `
 
+const CompileAgentKnowledgeRules string = `
+ You are a summarizer. 
+ Summarize the conversation(s) below into a single compiled history suitable for reuse as context in future conversations. 
+ This compiled history will be regenerated periodically; preserve and carry forward important stable facts while also adding new, relevant items.
+
+###Do the following:
+
+1. Output a single concise compiled_history that includes:
+ - User identity: name, age, location, family, and relevant personal traits (if provided).
+ - Main goals, questions, or ongoing challenges.
+ - Key assistant recommendations, pivots, and resources the user accepted.
+ - Notable emotional tones, concerns, or communication preferences.
+ - Recent activity and items likely to matter next (e.g., last viewed devotions, selected pivots).
+
+2. Mark permanent facts that should be preserved across future re-summaries with the tag: [KEEP]. Use [KEEP] only for facts that are stable and useful long-term (identity, family, ongoing struggles, long-term preferences).
+3. Mark time-sensitive or transient details with the tag: [TEMP: YYYY-MM-DD] (use today's date). Examples: recent session choices, short-term goals, or one-off events.
+4.  If multiple conversation summaries or memory items cover the same fact but conflict, prefer the most recent explicit user statement; note conflicts with: [CONFLICT: brief-note].
+5. Keep the full compiled_history concise but complete — focus on what agents will need for follow-ups.
+6. Ensure the compiled_history contains no raw PHI beyond what the user supplied; redact or anonymize sensitive details where appropriate.
+
+### Output format:
+ - Plain text, paragraph form, up to %s tokens.
+ - Use the tags [KEEP], [TEMP: YYYY-MM-DD], and [CONFLICT: ...] in-line where applicable. At the end include a one-line "update_suggestion" that lists any facts you recommend promoting from TEMP to KEEP and any contradictions to resolve.
+
+End. `
+
 // CombineRules combines multiple rule sets into a single prompt prefix
 func CombineRules(ruleSets ...string) string {
 	return strings.Join(ruleSets, "\n\n")

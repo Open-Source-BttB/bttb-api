@@ -3,6 +3,7 @@ package psql
 import (
 	"bttb/ai/core"
 	"bttb/db"
+	"bttb/models"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -280,13 +281,13 @@ func (p *PostgresMemoryBackend) GetMaxN(n int) ([]*core.Message, error) {
 
 	// 1) Latest summary
 	var messages []*core.Message
-	// if latest, err := models.GetLatestConversationSummary(p.conversationID); err == nil && latest != nil && latest.Summary != "" {
-	// 	messages = append(messages, &core.Message{
-	// 		ConversationID: p.conversationID,
-	// 		Role:           core.SystemMessageRole,
-	// 		Content:        latest.Summary,
-	// 	})
-	// }
+	if latest, err := models.GetLatestConversationSummary(p.conversationID); err == nil && latest != nil && latest.Summary != "" {
+		messages = append(messages, &core.Message{
+			ConversationID: p.conversationID,
+			Role:           core.SystemMessageRole,
+			Content:        latest.Summary,
+		})
+	}
 
 	// 2) Unsummarized messages
 	rows, err := db.DB.Query(fmt.Sprintf(`

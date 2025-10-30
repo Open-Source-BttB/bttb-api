@@ -1,8 +1,10 @@
 package routes
 
 import (
+	"bttb/db"
 	"bttb/models"
 	"database/sql"
+	"encoding/json"
 	"log"
 	"net/http"
 	"strconv"
@@ -65,9 +67,10 @@ func listConversations(c *gin.Context) {
 }
 
 type upsertConversationRequest struct {
-	Name     string  `json:"name"`
-	AgentID  *string `json:"agent_id"`
-	FolderID *string `json:"folder_id"`
+	Name     string           `json:"name"`
+	AgentID  *string          `json:"agent_id"`
+	FolderID *string          `json:"folder_id"`
+	Metadata *json.RawMessage `json:"metadata"`
 }
 
 // createConversation creates a new conversation for the authenticated user
@@ -99,11 +102,52 @@ func createConversation(c *gin.Context) {
 	if req.FolderID != nil {
 		conv.FolderID = req.FolderID
 	}
-	if err := conv.Save(); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create conversation"})
+	if req.Metadata != nil {
+		if b, err := json.Marshal(req.Metadata); err == nil {
+			conv.Metadata = b
+		}
+	}
+	// Start transaction to create conversation and optional intro message atomically
+	tx, err := db.DB.Begin()
+	if err != nil {
+		c.AbortWithError(http.StatusInternalServerError, err)
 		return
 	}
-	c.JSON(http.StatusCreated, conv)
+	defer func() {
+		if p := recover(); p != nil {
+			_ = tx.Rollback()
+			panic(p)
+		}
+	}()
+
+	if err := conv.SaveTx(tx); err != nil {
+		_ = tx.Rollback()
+		c.AbortWithError(http.StatusInternalServerError, err)
+		return
+	}
+
+	// If agent has an intro, create a first assistant message with that content
+	agent, err := models.GetAgentByID(conv.AgentID)
+	if err == nil && agent != nil && agent.Intro != nil && *agent.Intro != "" {
+		msg := &models.ChatMessage{
+			ConversationID: conv.ID,
+			Role:           "assistant",
+			Content:        *agent.Intro,
+		}
+		if err := msg.SaveTx(tx); err != nil {
+			_ = tx.Rollback()
+			c.AbortWithError(http.StatusInternalServerError, err)
+			return
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		_ = tx.Rollback()
+		c.AbortWithError(http.StatusInternalServerError, err)
+		return
+	}
+
+	c.JSON(http.StatusCreated, gin.H{"id": conv.ID})
 }
 
 // updateConversation updates name/agent/folder for a conversation by id

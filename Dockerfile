@@ -1,18 +1,16 @@
-FROM golang:1.23-alpine AS builder
+FROM golang:1.25.3-alpine3.21 AS builder
 
 WORKDIR /app
 
 COPY go.mod go.sum ./
-RUN go mod download
+RUN go mod download && go mod verify
 
 COPY . .
-# Generate Swagger docs
-# RUN go install github.com/swaggo/swag/cmd/swag@latest
-# RUN swag init
 
-# Build both the API and migration tool
+# Build API, migration tool, and seeds
 RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o api ./main.go
-RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o migrate ./cmd/migrate/main.go
+RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o migrate ./db/migrate/main.go
+RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o seed ./db/seed
 
 # Use debug variant which includes busybox shell
 FROM gcr.io/distroless/static-debian11:debug
@@ -21,7 +19,8 @@ WORKDIR /app
 
 COPY --from=builder /app/api /app/api
 COPY --from=builder /app/migrate /app/migrate
-COPY --from=builder /app/migrations /app/migrations
+COPY --from=builder /app/seed /app/seed
+COPY --from=builder /app/db/migrations /app/db/migrations
 
 EXPOSE 8000
 

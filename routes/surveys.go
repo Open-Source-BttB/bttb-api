@@ -2,6 +2,7 @@ package routes
 
 import (
 	"bttb/models"
+	"database/sql"
 	"fmt"
 	"net/http"
 
@@ -236,6 +237,8 @@ func deleteSurveyQuestionOption(c *gin.Context) {
 	c.Status(http.StatusNoContent)
 }
 
+// Alias resolution is handled via query param isAlias=true
+
 // Takes and answers
 type startSurveyRequest struct {
 	SurveyID      string `json:"survey_id"`
@@ -389,6 +392,17 @@ func completeSurvey(c *gin.Context) {
 // getSurveyFull returns a survey with all questions and options in a single object
 func getSurveyFull(c *gin.Context) {
 	id := c.Param("id")
+	if c.Query("is_alias") == "true" {
+		resolved, err := models.ResolveAlias("survey", id)
+		if err == sql.ErrNoRows {
+			c.JSON(http.StatusNotFound, gin.H{"error": "Survey alias not found"})
+			return
+		} else if err != nil {
+			c.AbortWithError(http.StatusInternalServerError, err)
+			return
+		}
+		id = resolved
+	}
 	s, err := models.GetSurveyByID(id)
 	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Survey not found"})

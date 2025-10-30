@@ -2,6 +2,8 @@ package models
 
 import (
 	"bttb/db"
+
+	"github.com/lib/pq"
 )
 
 type WytVideo struct {
@@ -45,6 +47,33 @@ func ListWytVideosByPlaylist(playlistID string) ([]WytVideo, error) {
         WHERE playlist_id = $1
         ORDER BY order_index ASC
     `, playlistID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []WytVideo{}
+	for rows.Next() {
+		var v WytVideo
+		if err := rows.Scan(&v.ID, &v.YtID, &v.PlaylistID, &v.Title, &v.Description, &v.ThumbnailURL, &v.Duration, &v.PLevel, &v.OrderIndex); err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, nil
+}
+
+func ListWytVideosByYouTubeIDs(ids []string) ([]WytVideo, error) {
+	if len(ids) == 0 {
+		return []WytVideo{}, nil
+	}
+	// Build ANY($1) array param
+	query := `
+        SELECT id, ytid, playlist_id, title, description, COALESCE(thumbnail_url, ''), COALESCE(duration, 0), plevel, order_index
+        FROM wyt_videos
+        WHERE ytid = ANY($1)
+        ORDER BY order_index ASC
+    `
+	rows, err := db.DB.Query(query, pq.Array(ids))
 	if err != nil {
 		return nil, err
 	}

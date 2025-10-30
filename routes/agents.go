@@ -2,6 +2,7 @@ package routes
 
 import (
 	"bttb/models"
+	"database/sql"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -20,7 +21,19 @@ func listAgents(c *gin.Context) {
 		return
 	}
 
-	agents, err := models.ListAgentsForUser(userID, 50)
+	includeStock := c.Query("is_stock") == "true"
+	includeMarketplace := c.Query("is_marketplace") == "true"
+	includeMine := c.Query("mine") == "true"
+
+	var (
+		agents []models.Agent
+		err    error
+	)
+	if includeStock || includeMarketplace || includeMine {
+		agents, err = models.ListAgentsFiltered(userID, includeStock, includeMarketplace, includeMine, 50)
+	} else {
+		agents, err = models.ListAgentsForUser(userID, 50)
+	}
 	if err != nil {
 		c.AbortWithError(http.StatusInternalServerError, err)
 		return
@@ -31,6 +44,17 @@ func listAgents(c *gin.Context) {
 // getAgent returns a specific agent by id
 func getAgent(c *gin.Context) {
 	id := c.Param("id")
+	if c.Query("is_alias") == "true" {
+		resolved, err := models.ResolveAlias("agent", id)
+		if err == sql.ErrNoRows {
+			c.JSON(http.StatusNotFound, gin.H{"error": "Agent alias not found"})
+			return
+		} else if err != nil {
+			c.AbortWithError(http.StatusInternalServerError, err)
+			return
+		}
+		id = resolved
+	}
 	a, err := models.GetAgentByID(id)
 	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Agent not found"})

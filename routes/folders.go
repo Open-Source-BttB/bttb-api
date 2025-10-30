@@ -2,6 +2,7 @@ package routes
 
 import (
 	"bttb/models"
+	"database/sql"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -53,10 +54,18 @@ func listFolderContent(c *gin.Context) {
 	}
 
 	agentID := c.Param("id")
-	if agentID == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "agent_id is required"})
-		return
+	if c.Query("is_alias") == "true" {
+		resolved, err := models.ResolveAlias("agent", agentID)
+		if err == sql.ErrNoRows {
+			c.JSON(http.StatusNotFound, gin.H{"error": "Agent alias not found"})
+			return
+		} else if err != nil {
+			c.AbortWithError(http.StatusInternalServerError, err)
+			return
+		}
+		agentID = resolved
 	}
+
 	parentID := c.Query("parent_id")
 	var parentPtr *string
 	if parentID != "" {

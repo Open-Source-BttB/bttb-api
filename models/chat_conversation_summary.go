@@ -72,3 +72,32 @@ func ListRecentSummariesByAgent(agentID string, limit int) ([]ChatConversationSu
 	}
 	return items, nil
 }
+
+// ListSummariesByUserAndAgent returns summaries for a given user and agent
+func ListSummariesByUserAndAgent(userID string, agentID string, limit int) ([]ChatConversationSummary, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	rows, err := db.DB.Query(`
+        SELECT s.id, s.conversation_id, s.summary, s.created_at, s.updated_at
+        FROM chat_conversation_summaries s
+        JOIN chat_conversations c ON c.id = s.conversation_id
+        WHERE c.user_id = $1 AND c.agent_id = $2
+        ORDER BY s.created_at DESC
+        LIMIT $3
+    `, userID, agentID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	items := []ChatConversationSummary{}
+	for rows.Next() {
+		var s ChatConversationSummary
+		if err := rows.Scan(&s.ID, &s.ConversationID, &s.Summary, &s.CreatedAt, &s.UpdatedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, s)
+	}
+	return items, nil
+}

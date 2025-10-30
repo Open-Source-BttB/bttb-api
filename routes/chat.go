@@ -7,11 +7,13 @@ import (
 	"bttb/ai/core/agent"
 	"bttb/ai/core/agent/bootstrap"
 	"bttb/ai/core/memory/psql"
+	"bttb/jobs"
 	"bttb/models"
 	"bttb/templates"
 	"bttb/tools"
 	"bttb/utils"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -131,30 +133,60 @@ func turnResponse(c *gin.Context) {
 	}
 
 	systemPrompt := templates.CombineRules(templates.RuthPrompt, templates.FormattingRules)
-	summaryPrompt := ""
-	if summaries, err := models.ListRecentSummariesByAgent(conversation.AgentID, 10); err == nil && summaries != nil && len(summaries) > 0 {
-		for _, summary := range summaries {
-			if summary.Summary != "" {
-				summaryPrompt = summaryPrompt + "\n\n" + summary.Summary
+
+	// Append compiled knowledge if present; refresh asynchronously if stale
+	knowledgeTTL := utils.GetEnvAsInt("AGENT_KNOWLEDGE_TTL_DAYS", 1)
+	if ak, err := models.GetAgentKnowledge(conversation.AgentID, userID); err == nil && ak != nil {
+		systemPrompt = systemPrompt + "\n\n" + "Compiled knowledge:\n" + ak.CompiledHistory
+		if !models.IsAgentKnowledgeFresh(ak, knowledgeTTL) {
+			jobs.EnqueueCompileAgentKnowledge(userID, conversation.AgentID)
+		}
+	} else {
+		// If no compiled knowledge yet, enqueue a job to build it
+		if err != nil && err != sql.ErrNoRows {
+			log.Printf("GetAgentKnowledge error: %v", err)
+		}
+		jobs.EnqueueCompileAgentKnowledge(userID, conversation.AgentID)
+
+		memoriesPrompt := ""
+		if userMems, err := models.ListUserMemories(userID, 20, conversation.AgentID); err == nil && userMems != nil && len(userMems) > 0 {
+			for _, m := range userMems {
+				if m.Memory != "" {
+					memoriesPrompt = memoriesPrompt + "\n- " + m.Memory
+				}
+			}
+			if memoriesPrompt != "" {
+				systemPrompt = systemPrompt + "\n\n" + "User memories:\n" + memoriesPrompt
 			}
 		}
-	}
-	if summaryPrompt != "" {
-		systemPrompt = systemPrompt + "\n\n" + "Previous conversations summaries:\n" + summaryPrompt
 	}
 
-	// Append recent user memories (both global and agent-specific) to the system prompt
-	memoriesPrompt := ""
-	if userMems, err := models.ListUserMemories(userID, 20, conversation.AgentID); err == nil && userMems != nil && len(userMems) > 0 {
-		for _, m := range userMems {
-			if m.Memory != "" {
-				memoriesPrompt = memoriesPrompt + "\n- " + m.Memory
+	// Add workout context from conversation metadata
+	if len(conversation.Metadata) > 0 {
+		var meta struct {
+			Workout struct {
+				ID                 string   `json:"id"`
+				SelectedYouTubeIDs []string `json:"selectedYoutubeIds"`
+			} `json:"workout"`
+		}
+		if err := json.Unmarshal(conversation.Metadata, &meta); err == nil {
+			if len(meta.Workout.SelectedYouTubeIDs) > 0 {
+				if videos, err := models.ListWytVideosByYouTubeIDs(meta.Workout.SelectedYouTubeIDs); err == nil && len(videos) > 0 {
+					workoutPrompt := "\n\nRecently selected and viewed workout videos:\n"
+					for _, v := range videos {
+						workoutPrompt += "- [" + v.YtID + "] " + v.Title
+						if v.Description != "" {
+							workoutPrompt += ": " + v.Description
+						}
+						workoutPrompt += "\n"
+					}
+					systemPrompt += workoutPrompt
+				}
 			}
 		}
 	}
-	if memoriesPrompt != "" {
-		systemPrompt = systemPrompt + "\n\n" + "User memories:\n" + memoriesPrompt
-	}
+
+	log.Println("systemPrompt", systemPrompt)
 
 	// Attach ids for tools (e.g., store_memory) to consume via context
 	ctx = context.WithValue(ctx, "user_id", userID)
