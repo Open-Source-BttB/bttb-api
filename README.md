@@ -1,0 +1,129 @@
+## bttb-ai-api
+
+Backend service (Go/Gin) with PostgreSQL, background jobs, chat, and survey features.
+
+### Environment
+
+Set these env vars for DB connection and behavior:
+
+- `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_NAME`
+- `DB_SSL_MODE` (defaults: `require` in production, `disable` otherwise)
+- `APP_ENV` (e.g. `development`, `production`)
+- `DB_MIGRATIONS_PATH` (optional; default `file://db/migrations`)
+
+### Database Migrations
+
+Migrations live in `db/migrations`. We support both:
+
+- Programmatic migrations (on app start) via `db.InitDB()`
+- Standalone migration command at `db/migrate/main.go`
+
+#### Install golang-migrate CLI (Linux/WSL)
+
+Option A: Prebuilt binary
+
+```bash
+curl -L https://github.com/golang-migrate/migrate/releases/download/v4.16.2/migrate.linux-amd64.tar.gz | tar -xz
+sudo mv migrate.linux-amd64 /usr/local/bin/migrate
+sudo chmod +x /usr/local/bin/migrate
+migrate -version
+```
+
+Option B: Go install
+
+```bash
+go install github.com/golang-migrate/migrate/v4/cmd/migrate@v4.16.2
+echo 'export PATH="$(go env GOPATH)/bin:$PATH"' >> ~/.bashrc && source ~/.bashrc
+migrate -version
+```
+
+Note: If running `migrate` prompts to install `python3-migrate`, your shell is resolving a different tool named "migrate". Use the full path to the Go binary or rename it, e.g. `sudo mv /usr/local/bin/migrate /usr/local/bin/gomigrate` and use `gomigrate` instead.
+
+#### Create a new migration
+
+```bash
+migrate create -ext sql -dir db/migrations -seq descriptive_name
+# produces db/migrations/00000x_descriptive_name.up.sql and .down.sql
+```
+
+#### Apply migrations with CLI
+
+```bash
+migrate -path db/migrations -database "postgres://DB_USER:DB_PASSWORD@DB_HOST:5432/DB_NAME?sslmode=disable" up
+migrate -path db/migrations -database "postgres://..." down 1
+```
+
+#### Apply migrations programmatically (on app start)
+
+`db.InitDB()` runs `runMigrations()` automatically. Configure path with `DB_MIGRATIONS_PATH` (default `file://db/migrations`).
+
+#### Standalone migrate runner
+
+```bash
+# Up all pending
+go run db/migrate/main.go -up
+
+# Down one step
+go run db/migrate/main.go -down
+
+# Custom path (optional)
+go run db/migrate/main.go -up -path file://db/migrations
+```
+
+### Seeding
+
+Seed scripts live under `db/seed/`.
+
+```bash
+go run db/seed/main.go
+```
+
+Selective seeds
+
+- Run a specific seed via `-only` flag (registered in `db/seed/main.go`):
+
+```bash
+go run db/seed/main.go -only=surveys
+```
+
+Add a new seed
+
+1) Create a new file in `db/seed/` (e.g., `seeds_users.go`) and add a function:
+
+```go
+// db/seed/seeds_users.go
+package main
+
+import "database/sql"
+
+func seedUsers(tx *sql.Tx) error {
+    // insert seed rows using tx.Exec/QueryRow
+    return nil
+}
+```
+
+2) Register it in `db/seed/main.go` alongside existing seeds:
+
+```go
+runSeed("users", seedUsers)
+```
+
+Now you can run all seeds or only users:
+
+```bash
+go run ./db/seed       # all registered seeds
+go run db/seed/main.go -only=users
+```
+
+### Surveys Feature
+
+- Tables: `surveys`, `survey_questions` (with `order_index`, `type`, `required`), `survey_question_options` (with `order_index`), `survey_taken`, `survey_taken_answers`.
+- Incremental answers saved per question; resume via `last_answered_question_id`; progress computed as answered/total.
+
+### Running
+
+1) Ensure DB is running and env vars are set.
+2) Run migrations (any method above).
+3) Start the server from your main application entrypoint.
+
+
