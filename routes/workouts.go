@@ -155,6 +155,10 @@ func getWorkoutForDay(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
+	librarianAgentID, err := models.ResolveAlias("agent", "librarian")
+	if err != nil {
+		librarianAgentID = ""
+	}
 	c.JSON(http.StatusOK, gin.H{
 		"workout": gin.H{
 			"day":         w.Day.Format("2006-01-02"),
@@ -170,6 +174,7 @@ func getWorkoutForDay(c *gin.Context) {
 			"description": playlist.Description,
 			"videos":      videos,
 		},
+		"agent_id": librarianAgentID,
 	})
 }
 
