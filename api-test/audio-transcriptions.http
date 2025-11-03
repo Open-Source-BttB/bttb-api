@@ -1,0 +1,14 @@
+# SSE Audio Transcription
+
+### Stream transcription (requires Authorization header and SSE-capable client)
+POST {{host}}/audio/transcriptions/stream
+Accept: text/event-stream
+Content-Type: multipart/form-data
+
+< ./sample-audio.wav
+
+# cURL example:
+# curl -N -H "Accept: text/event-stream" -H "Authorization: Bearer $TOKEN" \
+#   -F file=@speech.mp3 {{host}}/audio/transcriptions/stream
+
+

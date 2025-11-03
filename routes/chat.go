@@ -15,7 +15,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"fmt"
 	"log"
 	"net/http"
 
@@ -132,7 +131,12 @@ func turnResponse(c *gin.Context) {
 		return
 	}
 
-	systemPrompt := templates.CombineRules(templates.RuthPrompt, templates.FormattingRules)
+	// Build system prompt from agent's stored personality, fallback to legacy Ruth template
+	basePersonality := templates.GeneralSystemPrompt
+	if ag, err := models.GetAgentByID(conversation.AgentID); err == nil && ag != nil && ag.Personality != nil && *ag.Personality != "" {
+		basePersonality = *ag.Personality
+	}
+	systemPrompt := templates.CombineRules(basePersonality, templates.FormattingRules)
 
 	// Append compiled knowledge if present; refresh asynchronously if stale
 	knowledgeTTL := utils.GetEnvAsInt("AGENT_KNOWLEDGE_TTL_DAYS", 1)
@@ -244,18 +248,7 @@ func turnResponse(c *gin.Context) {
 
 	c.Writer.WriteHeader(http.StatusOK)
 
-	// Helper to write SSE with optional named event and JSON payload
-	writeSSE := func(event string, payload interface{}) {
-		sseJSON, _ := json.Marshal(map[string]interface{}{
-			"event": event,
-			"data":  payload,
-		})
-
-		fmt.Fprintf(c.Writer, "data: %s\n\n", string(sseJSON))
-		if f, ok := c.Writer.(http.Flusher); ok {
-			f.Flush()
-		}
-	}
+	// Use shared SSE helper from routes/sse.go
 
 	// Local copies so we can nil them out when closed
 	deltaChan := result.DeltaChan
@@ -272,14 +265,14 @@ func turnResponse(c *gin.Context) {
 			if !ok {
 				partChan = nil
 			} else if part != nil {
-				writeSSE(part.Type, part)
+				WriteSSE(c, part.Type, part)
 			}
 
 		case delta, ok := <-deltaChan:
 			if !ok {
 				deltaChan = nil
 			} else if delta != nil {
-				writeSSE(delta.Type, delta)
+				WriteSSE(c, delta.Type, delta)
 			}
 
 		case err, ok := <-errChan:
@@ -287,12 +280,12 @@ func turnResponse(c *gin.Context) {
 				errChan = nil
 			} else if err != nil {
 				log.Printf("Error: %v", err)
-				writeSSE("error", gin.H{"message": err.Error()})
+				WriteSSE(c, "error", gin.H{"message": err.Error()})
 				return
 			}
 		}
 	}
 
 	// Signal completion
-	writeSSE("response.completed", gin.H{"ok": true})
+	WriteSSE(c, "response.completed", gin.H{"ok": true})
 }

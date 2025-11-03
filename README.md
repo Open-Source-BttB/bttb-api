@@ -127,3 +127,26 @@ go run db/seed/main.go -only=users
 3) Start the server from your main application entrypoint.
 
 
+### Email (SES)
+
+Set `MAIL_DRIVER=ses` to send via AWS SES. The SDK uses instance role credentials automatically on AWS. Configure:
+
+- `MAIL_FROM_ADDRESS` (verified in SES)
+- Optional region overrides: `MAIL_AWS_REGION` or `AWS_REGION`
+
+### Audio Transcription (SSE)
+
+- Endpoint: `POST /audio/transcriptions/stream` (authenticated)
+- Accepts `multipart/form-data` with field `file` (audio)
+- Streams Server-Sent Events: `started` → `delta` → `done`
+- Requires `OPENAI_API_KEY` in environment
+
+Example curl:
+
+```bash
+curl -N -H "Authorization: Bearer $TOKEN" \
+  -H "Accept: text/event-stream" \
+  -F file=@speech.mp3 \
+  $HOST/audio/transcriptions/stream
+```
+

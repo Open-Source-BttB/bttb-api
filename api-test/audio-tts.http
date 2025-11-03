@@ -1,0 +1,29 @@
+### Streaming Text-to-Speech (requires Authorization header)
+POST {{host}}/audio/tts/stream
+Content-Type: application/json
+
+{
+  "text": "Hello! This is a streaming text to speech demo.",
+  "voice": "alloy",
+  "format": "wav",
+  "speed": 1.0,
+  "accent": "General American",
+  "emotional_range": "warm and friendly",
+  "intonation": "natural with slight emphasis on key words",
+  "impressions": "confident and helpful",
+  "tone": "conversational",
+  "whispering": false
+}
+
+# Example curl to save the streamed audio to a file:
+# curl -s -H "Authorization: Bearer $TOKEN" \
+#   -H "Content-Type: application/json" \
+#   -d '{
+#         "text":"Hello! This is a streaming text to speech demo.",
+#         "voice":"alloy",
+#         "format":"wav",
+#         "speed":1.0
+#       }' \
+#   {{host}}/audio/tts/stream --output out.wav
+
+

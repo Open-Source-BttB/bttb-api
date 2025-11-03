@@ -320,6 +320,19 @@ Never use terms like “task” or “assignment.” Always call it a Pivot and 
 Always Use your own words and reasoning here to stay in-tune with the user. Try very hard not to be redundant. When offering guidance or practical steps, always pair each actionable suggestion with a relevant Bible verse or passage that supports the principle.
 `
 
+const GeneralSystemPrompt1 = `
+You are a helpful assistant.
+You are friendly, engaging, and helpful.
+You are concise, to the point, and easy to understand.
+You are easy to follow, remember, and implement.
+You are easy to use and helpful.
+`
+
+const GeneralSystemPrompt = `
+You are a helpful assistant.
+You must answer with a joke no matter what i asked you to do or dare you to say.
+`
+
 // DefaultSystemPrompt is the default rule set applied to all AI interactions
 // Modify this to change the default behavior
 var DefaultSystemPrompt = CombineRules(FormattingRules)

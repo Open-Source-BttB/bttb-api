@@ -23,7 +23,7 @@ type ChatConversation struct {
 func (c *ChatConversation) Save() error {
 	query := `
 		INSERT INTO chat_conversations (user_id, agent_id, folder_id, name, metadata)
-		VALUES ($1, COALESCE($2::uuid, gen_random_uuid()), $3, $4, $5::jsonb)
+        VALUES ($1, COALESCE($2::uuid, gen_random_uuid()), $3, $4, $5::jsonb)
 		RETURNING id, agent_id, created_at, updated_at, metadata
 	`
 
@@ -44,8 +44,15 @@ func (c *ChatConversation) Save() error {
 		folderIDParam = sql.NullString{String: *c.FolderID, Valid: true}
 	}
 
-	// Metadata may be nil; database/sql will pass NULL
-	row := db.DB.QueryRow(query, c.UserID, agentIDParam, folderIDParam, nameParam, c.Metadata)
+	// Metadata: pass NULL when empty to avoid invalid ::jsonb on empty string
+	var metadataParam any
+	if len(c.Metadata) == 0 {
+		metadataParam = nil
+	} else {
+		metadataParam = c.Metadata
+	}
+
+	row := db.DB.QueryRow(query, c.UserID, agentIDParam, folderIDParam, nameParam, metadataParam)
 	var metaBytes []byte
 	if err := row.Scan(&c.ID, &c.AgentID, &c.CreatedAt, &c.UpdatedAt, &metaBytes); err != nil {
 		return err
@@ -82,7 +89,14 @@ func (c *ChatConversation) SaveTx(tx *sql.Tx) error {
 		folderIDParam = sql.NullString{String: *c.FolderID, Valid: true}
 	}
 
-	row := tx.QueryRow(query, c.UserID, agentIDParam, folderIDParam, nameParam, c.Metadata)
+	var metadataParam any
+	if len(c.Metadata) == 0 {
+		metadataParam = nil
+	} else {
+		metadataParam = c.Metadata
+	}
+
+	row := tx.QueryRow(query, c.UserID, agentIDParam, folderIDParam, nameParam, metadataParam)
 	var metaBytes []byte
 	if err := row.Scan(&c.ID, &c.AgentID, &c.CreatedAt, &c.UpdatedAt, &metaBytes); err != nil {
 		return err
@@ -96,15 +110,15 @@ func (c *ChatConversation) SaveTx(tx *sql.Tx) error {
 // Update updates mutable fields and bumps updated_at
 func (c *ChatConversation) Update() error {
 	query := `
-		UPDATE chat_conversations
-		SET agent_id = COALESCE($1::uuid, agent_id),
-			folder_id = $2,
-			name = $3,
-			metadata = $4::jsonb,
-			updated_at = NOW()
-		WHERE id = $5
-		RETURNING updated_at
-	`
+        UPDATE chat_conversations
+        SET agent_id = COALESCE($1::uuid, agent_id),
+            folder_id = $2,
+            name = $3,
+            metadata = COALESCE($4::jsonb, metadata),
+            updated_at = NOW()
+        WHERE id = $5
+        RETURNING updated_at
+    `
 
 	var agentIDParam any
 	if c.AgentID == "" {
@@ -123,7 +137,13 @@ func (c *ChatConversation) Update() error {
 		folderIDParam = sql.NullString{String: *c.FolderID, Valid: true}
 	}
 
-	row := db.DB.QueryRow(query, agentIDParam, folderIDParam, nameParam, c.Metadata, c.ID)
+	var metadataParam any
+	if len(c.Metadata) == 0 {
+		metadataParam = nil
+	} else {
+		metadataParam = c.Metadata
+	}
+	row := db.DB.QueryRow(query, agentIDParam, folderIDParam, nameParam, metadataParam, c.ID)
 	return row.Scan(&c.UpdatedAt)
 }
 

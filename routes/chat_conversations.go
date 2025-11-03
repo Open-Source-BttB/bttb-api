@@ -103,8 +103,12 @@ func createConversation(c *gin.Context) {
 		conv.FolderID = req.FolderID
 	}
 	if req.Metadata != nil {
-		if b, err := json.Marshal(req.Metadata); err == nil {
-			conv.Metadata = b
+		// req.Metadata is already raw JSON; validate and assign directly
+		if json.Valid(*req.Metadata) {
+			conv.Metadata = *req.Metadata
+		} else {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "metadata must be valid JSON"})
+			return
 		}
 	}
 	// Start transaction to create conversation and optional intro message atomically
@@ -147,7 +151,8 @@ func createConversation(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusCreated, gin.H{"id": conv.ID})
+	// Return the full created conversation
+	c.JSON(http.StatusCreated, conv)
 }
 
 // updateConversation updates name/agent/folder for a conversation by id
