@@ -5,9 +5,23 @@ import (
 	"database/sql"
 	"fmt"
 	"net/http"
+	"time"
 
 	"github.com/gin-gonic/gin"
 )
+
+type userResponse struct {
+	ID          string               `json:"id"`
+	Email       string               `json:"email"`
+	FirstName   string               `json:"first_name"`
+	LastName    string               `json:"last_name"`
+	Age         *int                 `json:"age,omitempty"`
+	Sex         *string              `json:"sex,omitempty"`
+	CreatedAt   time.Time            `json:"created_at"`
+	UpdatedAt   time.Time            `json:"updated_at"`
+	LastLogin   *time.Time           `json:"last_login,omitempty"`
+	Preferences []preferenceResponse `json:"preferences"`
+}
 
 // getUserByToken gets a user by token
 // @param c *gin.Context
@@ -15,8 +29,6 @@ import (
 // @return An error if the user is not found
 func getAuthenticatedUser(c *gin.Context) {
 	userIDValue, exists := c.Get("user_id")
-	fmt.Println("userIDValue", userIDValue)
-	fmt.Println("exists", exists)
 	if !exists {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "User ID not found in context"})
 		return
@@ -29,16 +41,41 @@ func getAuthenticatedUser(c *gin.Context) {
 
 	user, err := models.GetUserById(userID)
 	if err == sql.ErrNoRows {
-		fmt.Println("-----------11 getAuthenticatedUser err", err)
 		c.JSON(http.StatusNotFound, gin.H{"error": "User not found"})
 		return
 	} else if err != nil {
-		fmt.Println("-----------22 getAuthenticatedUser err", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Server error"})
 		return
 	}
 
-	c.JSON(http.StatusOK, user)
+	// Build response with preferences as key-value array
+	resp := userResponse{
+		ID:        user.ID,
+		Email:     user.Email,
+		FirstName: user.FirstName,
+		LastName:  user.LastName,
+		Age:       user.Age,
+		Sex:       user.Sex,
+		CreatedAt: user.CreatedAt,
+		UpdatedAt: user.UpdatedAt,
+		LastLogin: user.LastLogin,
+	}
+
+	// Attach user preferences as array of key-value pairs
+	if prefs, perr := models.ListUserPreferences(userID, 50); perr == nil {
+		prefResponses := make([]preferenceResponse, 0, len(prefs))
+		for _, prefMap := range prefs {
+			prefResponses = append(prefResponses, preferenceResponse{
+				Key:   prefMap.PreferenceKey,
+				Value: parsePrefValue(prefMap.PreferenceValue),
+			})
+		}
+		resp.Preferences = prefResponses
+	} else {
+		resp.Preferences = []preferenceResponse{}
+	}
+
+	c.JSON(http.StatusOK, resp)
 }
 
 // getUserByID gets a user by ID

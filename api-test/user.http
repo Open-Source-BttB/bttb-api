@@ -1,0 +1,16 @@
+### Get user
+GET {{host}}/user
+
+### Get user preferences
+GET {{host}}/user/preferences
+
+### Get user preference
+GET {{host}}/user/preferences/theme
+
+### Upsert user preference
+PUT {{host}}/user/preferences/theme
+Content-Type: application/json
+
+{
+  "value": "system"
+}

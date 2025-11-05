@@ -16,6 +16,7 @@ type User struct {
 	UpdatedAt time.Time  `json:"updated_at" example:"2023-01-01T00:00:00Z"`           // Update timestamp
 	LastLogin *time.Time `json:"last_login,omitempty" example:"2023-01-01T00:00:00Z"` // Last login timestamp
 	// Role      UserRoleData `json:"role"`                                                // Role of the user (admin, user)
+	Preferences []UserPreference `json:"preferences"`
 }
 
 // Save saves a user

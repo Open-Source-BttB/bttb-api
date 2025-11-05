@@ -1,0 +1,48 @@
+# User Preferences API examples (requires Authorization header)
+
+### Upsert theme (string value)
+PUT {{host}}/user/preferences/theme
+Content-Type: application/json
+
+{
+  "value": "dark"
+}
+
+### Upsert chat_mode (string value)
+PUT {{host}}/user/preferences/chat_mode
+Content-Type: application/json
+
+{
+  "value": "push-to-talk"
+}
+
+### Upsert agent_memory (object value -> stored as JSON string)
+PUT {{host}}/user/preferences/agent_memory
+Content-Type: application/json
+
+{
+  "value": {"enabled": true, "retention_days": 30}
+}
+
+### Bulk upsert multiple preferences
+PUT {{host}}/user/preferences
+Content-Type: application/json
+
+{
+  "preferences": [
+    {"key": "theme", "value": "system"},
+    {"key": "chat_mode", "value": "text"},
+    {"key": "notifications", "value": {"email": true, "push": false}}
+  ]
+}
+
+### List preferences
+GET {{host}}/user/preferences?limit=50
+
+### Get single preference
+GET {{host}}/user/preferences/theme
+
+### Delete single preference
+DELETE {{host}}/user/preferences/chat_mode
+
+

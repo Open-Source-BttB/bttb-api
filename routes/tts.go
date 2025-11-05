@@ -37,7 +37,8 @@ func streamTTS(c *gin.Context) {
 	}
 	format := strings.ToLower(req.Format)
 	if format == "" {
-		format = string(openai.AudioSpeechNewParamsResponseFormatWAV)
+		// format = string(openai.AudioSpeechNewParamsResponseFormatWAV)
+		format = string(openai.AudioSpeechNewParamsResponseFormatPCM)
 	}
 	contentType := map[string]string{
 		"mp3":  "audio/mpeg",
@@ -69,8 +70,9 @@ func streamTTS(c *gin.Context) {
 
 	client := openai.NewClient()
 	params := openai.AudioSpeechNewParams{
-		Input:          req.Text,
-		Model:          openai.SpeechModelGPT4oMiniTTS,
+		Input: req.Text,
+		// Model:          openai.SpeechModelGPT4oMiniTTS,
+		Model:          openai.SpeechModelTTS1,
 		Voice:          openai.AudioSpeechNewParamsVoice(voice),
 		ResponseFormat: openai.AudioSpeechNewParamsResponseFormat(format),
 		StreamFormat:   openai.AudioSpeechNewParamsStreamFormatAudio,

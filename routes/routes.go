@@ -47,6 +47,8 @@ func RegisterRoutes(server *gin.Engine) {
 
 	// chat conversations
 	authenticated.POST("/conversations/:id/turn-response", turnResponse)
+	authenticated.POST("/conversations/:id/save-message", saveMessage)
+
 	authenticated.POST("/conversations", createConversation)
 	authenticated.GET("/conversations/:id", getConversation)
 	authenticated.PATCH("/conversations/:id", updateConversation)
@@ -59,6 +61,13 @@ func RegisterRoutes(server *gin.Engine) {
 	authenticated.GET("/messages/:id", getMessage)
 	authenticated.PATCH("/messages/:id", updateMessage)
 	authenticated.DELETE("/messages/:id", deleteMessage)
+
+	// user preferences
+	authenticated.GET("/user/preferences", listUserPreferences)
+	authenticated.GET("/user/preferences/:key", getUserPreference)
+	authenticated.PUT("/user/preferences", bulkUpsertUserPreferences)
+	authenticated.PUT("/user/preferences/:key", upsertUserPreference)
+	authenticated.DELETE("/user/preferences/:key", deleteUserPreference)
 
 	// surveys
 	authenticated.GET("/surveys", listSurveys)
@@ -93,6 +102,9 @@ func RegisterRoutes(server *gin.Engine) {
 	authenticated.POST("/audio/transcriptions", transcribeAudio)
 	// text-to-speech (chunked streaming)
 	authenticated.POST("/audio/tts/stream", streamTTS)
+
+	// realtime session (OpenAI Realtime API)
+	authenticated.POST("/audio/realtime/session", createRealtimeSession)
 
 	// health check
 	server.GET("/health", checkHealth)

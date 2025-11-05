@@ -7,14 +7,11 @@ import (
 	"bttb/ai/core/agent"
 	"bttb/ai/core/agent/bootstrap"
 	"bttb/ai/core/memory/psql"
-	"bttb/jobs"
 	"bttb/models"
-	"bttb/templates"
+	"bttb/services"
 	"bttb/tools"
 	"bttb/utils"
 	"context"
-	"database/sql"
-	"encoding/json"
 	"log"
 	"net/http"
 
@@ -131,66 +128,13 @@ func turnResponse(c *gin.Context) {
 		return
 	}
 
-	// Build system prompt from agent's stored personality, fallback to legacy Ruth template
-	basePersonality := templates.GeneralSystemPrompt
-	if ag, err := models.GetAgentByID(conversation.AgentID); err == nil && ag != nil && ag.Personality != nil && *ag.Personality != "" {
-		basePersonality = *ag.Personality
-	}
-	systemPrompt := templates.CombineRules(basePersonality, templates.FormattingRules)
-
-	// Append compiled knowledge if present; refresh asynchronously if stale
-	knowledgeTTL := utils.GetEnvAsInt("AGENT_KNOWLEDGE_TTL_DAYS", 1)
-	if ak, err := models.GetAgentKnowledge(conversation.AgentID, userID); err == nil && ak != nil {
-		systemPrompt = systemPrompt + "\n\n" + "Compiled knowledge:\n" + ak.CompiledHistory
-		if !models.IsAgentKnowledgeFresh(ak, knowledgeTTL) {
-			jobs.EnqueueCompileAgentKnowledge(userID, conversation.AgentID)
-		}
-	} else {
-		// If no compiled knowledge yet, enqueue a job to build it
-		if err != nil && err != sql.ErrNoRows {
-			log.Printf("GetAgentKnowledge error: %v", err)
-		}
-		jobs.EnqueueCompileAgentKnowledge(userID, conversation.AgentID)
-
-		memoriesPrompt := ""
-		if userMems, err := models.ListUserMemories(userID, 20, conversation.AgentID); err == nil && userMems != nil && len(userMems) > 0 {
-			for _, m := range userMems {
-				if m.Memory != "" {
-					memoriesPrompt = memoriesPrompt + "\n- " + m.Memory
-				}
-			}
-			if memoriesPrompt != "" {
-				systemPrompt = systemPrompt + "\n\n" + "User memories:\n" + memoriesPrompt
-			}
-		}
+	// Build system prompt/instructions using shared service
+	systemPrompt, err := services.BuildConversationInstructions(userID, conversation)
+	if err != nil {
+		log.Printf("Error building conversation instructions: %v", err)
 	}
 
-	// Add workout context from conversation metadata
-	if len(conversation.Metadata) > 0 {
-		var meta struct {
-			Workout struct {
-				ID                 string   `json:"id"`
-				SelectedYouTubeIDs []string `json:"selectedYoutubeIds"`
-			} `json:"workout"`
-		}
-		if err := json.Unmarshal(conversation.Metadata, &meta); err == nil {
-			if len(meta.Workout.SelectedYouTubeIDs) > 0 {
-				if videos, err := models.ListWytVideosByYouTubeIDs(meta.Workout.SelectedYouTubeIDs); err == nil && len(videos) > 0 {
-					workoutPrompt := "\n\nRecently selected and viewed workout videos:\n"
-					for _, v := range videos {
-						workoutPrompt += "- [" + v.YtID + "] " + v.Title
-						if v.Description != "" {
-							workoutPrompt += ": " + v.Description
-						}
-						workoutPrompt += "\n"
-					}
-					systemPrompt += workoutPrompt
-				}
-			}
-		}
-	}
-
-	log.Println("systemPrompt", systemPrompt)
+	log.Println("CHAT: systemPrompt", systemPrompt)
 
 	// Attach ids for tools (e.g., store_memory) to consume via context
 	ctx = context.WithValue(ctx, "user_id", userID)
@@ -288,4 +232,29 @@ func turnResponse(c *gin.Context) {
 
 	// Signal completion
 	WriteSSE(c, "response.completed", gin.H{"ok": true})
+}
+
+// implement a saveMessage to chat_messages table
+func saveMessage(c *gin.Context) {
+	conversationID := c.Param("id")
+	var body struct {
+		Role     string         `json:"role" binding:"required"`
+		Content  string         `json:"content"`
+		Metadata *core.Metadata `json:"metadata"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request body"})
+		return
+	}
+	m := &models.ChatMessage{
+		ConversationID: conversationID,
+		Role:           body.Role,
+		Content:        body.Content,
+		Metadata:       body.Metadata,
+	}
+	if err := m.Save(); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to save message"})
+		return
+	}
+	c.JSON(http.StatusCreated, m)
 }
