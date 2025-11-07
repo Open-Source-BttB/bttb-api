@@ -7,6 +7,11 @@ type ChatRequest struct {
 	Model    string
 	Messages []*core.Message
 	Tools    []*core.Tool
+	// Parameters map[string]interface{}
+	Temperature     *float64
+	ReasoningEffort *string
+	MaxOutputTokens *int64
+	TopP            *float64
 }
 
 // ChatResponse represents a response from the chat endpoint

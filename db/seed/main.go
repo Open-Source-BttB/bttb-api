@@ -43,6 +43,7 @@ func main() {
 	}
 
 	// Register seeds here
+	runSeed("ais", seedAIs)
 	runSeed("surveys", seedSurveys)
 	runSeed("librarian_agent", seedLibrarianAgent)
 

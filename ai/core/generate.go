@@ -8,20 +8,16 @@ type GenerateOptions struct {
 	Tools []*Tool
 
 	// Controls generation randomness (0.0-1.0)
-	Temperature float64
-
-	// Nucleus sampling parameter
-	TopP float64
+	Temperature *float64
 
 	// Maximum tokens to generate
-	MaxTokens int
+	MaxOutputTokens *int64
+
+	// Reasoning effort
+	ReasoningEffort *string
+	// Nucleus sampling parameter
+	TopP *float64
 
 	// Sequences that will stop generation
 	StopSequences []string
-
-	// Penalty for token presence
-	PresencePenalty float64
-
-	// Penalty for token frequency
-	FrequencyPenalty float64
 }

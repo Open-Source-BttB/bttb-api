@@ -1,0 +1,58 @@
+### List AI providers
+GET {{host}}/ai/providers
+
+### List all AI models
+GET {{host}}/ai/models
+
+### List AI models filtered by provider name
+GET {{host}}/ai/models?provider_name=openai
+
+### Get AI model by numeric id
+# Replace 1 with a real id after listing models
+GET {{host}}/ai/models/1
+
+### Get AI model by model_id
+# @name ai_model
+GET {{host}}/ai/models/by-model-id/gpt-4o
+
+### Get platform default model config (agent_id IS NULL)
+GET {{host}}/ai/model-configs/default
+
+### Get created agent by id
+# @name agent
+GET {{host}}/agents/librarian?is_alias=true
+
+### Create/Upsert AI model config for an agent (agent_id must be provided)
+POST {{host}}/ai/model-configs
+Content-Type: application/json
+
+{
+  "ai_model_id": {{ai_model.response.body.id}},
+  "agent_id": "{{agent.response.body.id}}",
+  "name": "Agent-specific OpenAI config",
+  "parameters": {
+    "temperature": 0.8,
+    "max_completion_tokens": 800
+  },
+  "is_active": true
+}
+
+### Patch AI model config (toggle active or update parameters)
+# Replace 1 with returned config id from creation
+PUT {{host}}/ai/model-configs/9
+Content-Type: application/json
+
+{
+  "ai_model_id": 2,
+  "is_active": true,
+  "parameters": {
+    "temperature": 1.4,
+    "reasoning_effort": "low"
+  }
+}
+
+### Fetch agent with attached ai_model and agent-specific ai_model_config (if any)
+# Replace with a real agent id
+GET {{host}}/agents/{{agent.response.body.id}}
+
+

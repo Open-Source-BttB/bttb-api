@@ -60,7 +60,16 @@ func getAgent(c *gin.Context) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Agent not found"})
 		return
 	}
-	c.JSON(http.StatusOK, a)
+	// Optionally include agent-specific active ai_model_config and its ai_model (if any)
+	type response struct {
+		*models.Agent `json:",inline"`
+		AIModelConfig *models.AIModelConfig `json:"ai_model_config,omitempty"`
+	}
+	resp := response{Agent: a}
+	if with, err := models.GetActiveConfigForAgent(id); err == nil && with != nil {
+		resp.AIModelConfig = &with.AIModelConfig
+	}
+	c.JSON(http.StatusOK, resp)
 }
 
 type upsertAgentRequest struct {

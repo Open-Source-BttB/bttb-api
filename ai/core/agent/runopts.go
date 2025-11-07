@@ -16,6 +16,7 @@ type RunOptions struct {
 	StopCondition  AgentStopCondition
 	Images         []*core.Image
 	RunErrs        []error
+	Parameters     map[string]interface{}
 }
 
 // RunOptionFunc is a function type that modifies RunOptions
@@ -75,6 +76,12 @@ func WithImageBase64(encoding string, mimeType string) RunOptionFunc {
 			Base64Encoding: encoding,
 			MimeType:       mimeType,
 		})
+	}
+}
+
+func WithParameters(parameters map[string]interface{}) RunOptionFunc {
+	return func(opts *RunOptions) {
+		opts.Parameters = parameters
 	}
 }
 

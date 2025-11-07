@@ -27,7 +27,8 @@ type Agent struct {
 	vecStore     core.VectorStorer
 	systemPrompt string
 
-	tools ToolMap
+	tools      ToolMap
+	parameters map[string]interface{}
 
 	maxSteps            int
 	memoryWindowContext int
@@ -45,6 +46,7 @@ func NewAgent(opts ...bootstrap.NewAgentConfigFunc) (*Agent, error) {
 		SystemPrompt:           "You are a helpful assistant",
 		Logger:                 nil,
 		Memory:                 nil,
+		Parameters:             map[string]interface{}{},
 	}
 
 	// Apply all option functions
@@ -82,6 +84,7 @@ func NewAgent(opts ...bootstrap.NewAgentConfigFunc) (*Agent, error) {
 		logger:              conf.Logger,
 		systemPrompt:        conf.SystemPrompt,
 		memoryWindowContext: conf.MaxMemoryWindowContext,
+		parameters:          conf.Parameters,
 	}
 
 	// set tools
@@ -254,6 +257,7 @@ func (a *Agent) RunStream(ctx context.Context, opts ...RunOptionFunc) *StreamRun
 		RetryMessageID: 0,
 		StopCondition:  DefaultStopCondition,
 		Images:         []*core.Image{},
+		Parameters:     map[string]interface{}{},
 	}
 
 	// Apply all option functions
@@ -609,9 +613,106 @@ func (a *Agent) SendMessageStream(ctx context.Context, m []*core.Message) (
 		Messages: m,
 		Tools:    toolSlice,
 	}
+	a.applyOptionalParams(genOpts)
 
 	a.logger.V(1).Info("sending message with generate options", "genOpts", genOpts)
 	return a.provider.GenerateStream(ctx, genOpts)
+}
+
+// applyOptionalParams safely extracts optional generation parameters from a.parameters
+// and applies them to the provided GenerateOptions.
+func (a *Agent) applyOptionalParams(genOpts *core.GenerateOptions) {
+	if a.parameters == nil {
+		return
+	}
+	// temperature
+	if v, ok := a.parameters["temperature"]; ok && v != nil {
+		switch t := v.(type) {
+		case *float64:
+			genOpts.Temperature = t
+		case float64:
+			val := t
+			genOpts.Temperature = &val
+		case *int64:
+			if t != nil {
+				val := float64(*t)
+				genOpts.Temperature = &val
+			}
+		case int64:
+			val := float64(t)
+			genOpts.Temperature = &val
+		case *int:
+			if t != nil {
+				val := float64(*t)
+				genOpts.Temperature = &val
+			}
+		case int:
+			val := float64(t)
+			genOpts.Temperature = &val
+		}
+	}
+	// max_output_tokens
+	if v, ok := a.parameters["max_output_tokens"]; ok && v != nil {
+		switch t := v.(type) {
+		case *int64:
+			genOpts.MaxOutputTokens = t
+		case int64:
+			val := t
+			genOpts.MaxOutputTokens = &val
+		case *int:
+			if t != nil {
+				val := int64(*t)
+				genOpts.MaxOutputTokens = &val
+			}
+		case int:
+			val := int64(t)
+			genOpts.MaxOutputTokens = &val
+		case *float64:
+			if t != nil {
+				val := int64(*t)
+				genOpts.MaxOutputTokens = &val
+			}
+		case float64:
+			val := int64(t)
+			genOpts.MaxOutputTokens = &val
+		}
+	}
+	// reasoning_effort
+	if v, ok := a.parameters["reasoning_effort"]; ok && v != nil {
+		switch t := v.(type) {
+		case *string:
+			genOpts.ReasoningEffort = t
+		case string:
+			val := t
+			genOpts.ReasoningEffort = &val
+		}
+	}
+	// top_p
+	if v, ok := a.parameters["top_p"]; ok && v != nil {
+		switch t := v.(type) {
+		case *float64:
+			genOpts.TopP = t
+		case float64:
+			val := t
+			genOpts.TopP = &val
+		case *int64:
+			if t != nil {
+				val := float64(*t)
+				genOpts.TopP = &val
+			}
+		case int64:
+			val := float64(t)
+			genOpts.TopP = &val
+		case *int:
+			if t != nil {
+				val := float64(*t)
+				genOpts.TopP = &val
+			}
+		case int:
+			val := float64(t)
+			genOpts.TopP = &val
+		}
+	}
 }
 
 // CallTool sends a message to the agent and gets a response

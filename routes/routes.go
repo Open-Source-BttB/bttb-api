@@ -106,6 +106,15 @@ func RegisterRoutes(server *gin.Engine) {
 	// realtime session (OpenAI Realtime API)
 	authenticated.POST("/audio/realtime/session", createRealtimeSession)
 
+	// AI providers/models
+	authenticated.GET("/ai/providers", listAIProviders)
+	authenticated.GET("/ai/models", listAIModels)
+	authenticated.GET("/ai/models/:id", getAIModelByID)
+	authenticated.GET("/ai/models/by-model-id/:model_id", getAIModelByModelID)
+	authenticated.POST("/ai/model-configs", createAIModelConfig)
+	authenticated.PUT("/ai/model-configs/:id", updateAIModelConfig)
+	authenticated.GET("/ai/model-configs/default", getPlatformDefaultModelConfig)
+
 	// health check
 	server.GET("/health", checkHealth)
 

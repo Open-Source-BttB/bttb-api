@@ -668,17 +668,41 @@ func (c *OpenAIClient) ResponseStream(ctx context.Context, req *ChatRequest) (
 	c.logger.V(1).Info("kicking async go func for response stream", "input", openaiInput, "model", req.Model, "tools", tools)
 
 	go func() {
-		stream := c.client.Responses.NewStreaming(ctx, responses.ResponseNewParams{
+		// Pass through additional params as defined in ChatRequest (see types.go lines 11-16)
+		newParams := responses.ResponseNewParams{
 			Input: openaiInput,
 			Model: openai.ChatModel(req.Model),
 			Tools: tools,
 			Store: param.NewOpt(false),
-			// Include: []responses.ResponseIncludable{responses.ResponseIncludableReasoningEncryptedContent},
-			Reasoning: responses.ReasoningParam{
-				Effort:  shared.ReasoningEffortMinimal,
-				Summary: shared.ReasoningSummaryDetailed,
-			},
-		})
+		}
+
+		// Set optional parameters if present in the request
+		if req.Temperature != nil {
+			newParams.Temperature = param.NewOpt(*req.Temperature)
+		}
+		// ReasoningEffort
+		// Reasoning: responses.ReasoningParam{
+		// 	Effort:  shared.ReasoningEffortMinimal,
+		// 	Summary: shared.ReasoningSummaryDetailed,
+		// },
+
+		if req.ReasoningEffort != nil {
+			newParams.Reasoning = responses.ReasoningParam{
+				Effort: shared.ReasoningEffort(*req.ReasoningEffort),
+				// Summary: shared.ReasoningSummary(shared.ReasoningSummaryConcise),
+			}
+		}
+		// MaxOutputTokens
+		if req.MaxOutputTokens != nil {
+			newParams.MaxOutputTokens = param.NewOpt(int64(*req.MaxOutputTokens))
+		}
+		// TopP
+		if req.TopP != nil {
+			newParams.TopP = param.NewOpt(*req.TopP)
+		}
+
+		c.logger.V(1).Info("newParams:::::::::: ", "newParams", newParams)
+		stream := c.client.Responses.NewStreaming(ctx, newParams)
 
 		defer close(msgChan)
 		defer close(deltaChan)

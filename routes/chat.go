@@ -2,7 +2,6 @@ package routes
 
 import (
 	"bttb/ai/clients/openai"
-	openaiModels "bttb/ai/clients/openai/models"
 	"bttb/ai/core"
 	"bttb/ai/core/agent"
 	"bttb/ai/core/agent/bootstrap"
@@ -12,6 +11,8 @@ import (
 	"bttb/tools"
 	"bttb/utils"
 	"context"
+	"encoding/json"
+	"fmt"
 	"log"
 	"net/http"
 
@@ -81,32 +82,6 @@ func turnResponse(c *gin.Context) {
 
 	ctx := c.Request.Context()
 
-	// Create logger for OpenAI provider
-	config := zap.NewDevelopmentConfig()
-	config.EncoderConfig.EncodeLevel = zapcore.CapitalColorLevelEncoder
-	zLogger, err := config.Build()
-	if err != nil {
-		log.Printf("Error creating logger: %v", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create logger"})
-		return
-	}
-	logger := zapr.NewLogger(zLogger)
-
-	// Create OpenAI provider
-	provider := openai.NewProvider(&openai.ProviderOpts{
-		Logger: &logger,
-		APIKey: apiKey,
-	})
-
-	// Set model
-	err = provider.UseModel(ctx, openaiModels.GPT5Mini)
-	// err = provider.UseModel(ctx, models.GPT4_1)
-	if err != nil {
-		log.Printf("Error setting model: %v", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to set model"})
-		return
-	}
-
 	userIDValue, exists := c.Get("user_id")
 	if !exists {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "User ID not found in context"})
@@ -128,22 +103,64 @@ func turnResponse(c *gin.Context) {
 		return
 	}
 
+	// Attach ids for tools (e.g., store_memory) to consume via context
+	ctx = context.WithValue(ctx, "user_id", userID)
+	ctx = context.WithValue(ctx, "agent_id", conversation.AgentID)
+	ctx = context.WithValue(ctx, "conversation_id", conversation.ID)
+
+	// Create logger for OpenAI provider
+	config := zap.NewDevelopmentConfig()
+	config.EncoderConfig.EncodeLevel = zapcore.CapitalColorLevelEncoder
+	zLogger, err := config.Build()
+	if err != nil {
+		log.Printf("Error creating logger: %v", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create logger"})
+		return
+	}
+	logger := zapr.NewLogger(zLogger)
+
+	// Create OpenAI provider
+	provider := openai.NewProvider(&openai.ProviderOpts{
+		Logger: &logger,
+		APIKey: apiKey,
+	})
+
+	modelParams, err := models.ResolveModelParamsForAgent(conversation.AgentID)
+	if err != nil {
+		log.Printf("Error resolving model parameters: %v", err)
+		// ignore error, use empty/default paramMap
+	}
+	var paramMap map[string]interface{}
+	if modelParams != nil && modelParams.Parameters != nil {
+		if err := json.Unmarshal(modelParams.Parameters, &paramMap); err != nil {
+			log.Printf("Failed to unmarshal model parameters: %v", err)
+			// ignore error, leave paramMap empty
+		}
+	}
+
+	fmt.Println("modelParams: ", modelParams)
+	fmt.Println("paramMap: ", paramMap)
+
+	// Set model
+	err = provider.UseModel(ctx, &core.Model{
+		ID: modelParams.ModelID,
+	})
+	// err = provider.UseModel(ctx, models.GPT4_1)
+	if err != nil {
+		log.Printf("Error setting model: %v", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to set model"})
+		return
+	}
+
 	// Build system prompt/instructions using shared service
 	systemPrompt, err := services.BuildConversationInstructions(userID, conversation)
 	if err != nil {
 		log.Printf("Error building conversation instructions: %v", err)
 	}
 
-	log.Println("CHAT: systemPrompt", systemPrompt)
-
-	// Attach ids for tools (e.g., store_memory) to consume via context
-	ctx = context.WithValue(ctx, "user_id", userID)
-	ctx = context.WithValue(ctx, "agent_id", conversation.AgentID)
-	ctx = context.WithValue(ctx, "conversation_id", conversation.ID)
-
-	// Create a new agent with Postgres-backed memory
 	myAgent, err := agent.NewAgent(
 		bootstrap.WithProvider(provider),
+		bootstrap.WithParameters(paramMap),
 		bootstrap.WithLogger(&logger),
 		bootstrap.WithMemory(psql.NewPostgresMemoryBackend(conversation.ID)),
 		bootstrap.WithSystemPrompt(systemPrompt),

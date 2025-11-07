@@ -35,6 +35,9 @@ type NewAgentConfig struct {
 	// Maximum number of messages restored from memory
 	// default 10
 	MaxMemoryWindowContext int
+
+	// Parameters
+	Parameters map[string]interface{}
 }
 
 // RunOptionFunc is a function type that modifies RunOptions
@@ -95,5 +98,11 @@ func WithMemory(m core.MemoryBackend) NewAgentConfigFunc {
 func WithMaxMemoryWindowContext(size int) NewAgentConfigFunc {
 	return func(conf *NewAgentConfig) {
 		conf.MaxMemoryWindowContext = size
+	}
+}
+
+func WithParameters(parameters map[string]interface{}) NewAgentConfigFunc {
+	return func(conf *NewAgentConfig) {
+		conf.Parameters = parameters
 	}
 }

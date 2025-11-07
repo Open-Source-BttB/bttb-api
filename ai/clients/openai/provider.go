@@ -106,8 +106,12 @@ func (p *Provider) GenerateStream(ctx context.Context, opts *core.GenerateOption
 	// 	Tools:    opts.Tools,
 	// })
 	return p.client.ResponseStream(ctx, &client.ChatRequest{
-		Model:    p.model.ID,
-		Messages: opts.Messages,
-		Tools:    opts.Tools,
+		Model:           p.model.ID,
+		Messages:        opts.Messages,
+		Tools:           opts.Tools,
+		Temperature:     opts.Temperature,
+		ReasoningEffort: opts.ReasoningEffort,
+		MaxOutputTokens: opts.MaxOutputTokens,
+		TopP:            opts.TopP,
 	})
 }
