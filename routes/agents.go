@@ -3,6 +3,7 @@ package routes
 import (
 	"bttb/models"
 	"database/sql"
+	"log"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -63,13 +64,14 @@ func getAgent(c *gin.Context) {
 	// Optionally include agent-specific active ai_model_config and its ai_model (if any)
 	type response struct {
 		*models.Agent `json:",inline"`
-		AIModelConfig *models.AIModelConfig `json:"ai_model_config,omitempty"`
+		AIModelConfig *models.ResolvedAiModelConfig `json:"ai_model_config,omitempty"`
 	}
+	log.Println("agent: ", a.ID)
 	resp := response{Agent: a}
-	if with, err := models.GetActiveConfigForAgent(id); err == nil && with != nil {
-		resp.AIModelConfig = &with.AIModelConfig
+	if with, err := models.ResolveModelParamsForAgent(a.ID); err == nil && with != nil {
+		resp.AIModelConfig = with
 	}
-	c.JSON(http.StatusOK, resp)
+	c.JSON(http.StatusOK, &resp)
 }
 
 type upsertAgentRequest struct {

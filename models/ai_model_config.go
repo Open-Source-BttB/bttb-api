@@ -27,8 +27,10 @@ type AIModelConfigWithModel struct {
 }
 
 // ResolvedModelParams contains the ai model identity and the effective parameters to use
-type ResolvedModelParams struct {
+type ResolvedAiModelConfig struct {
+	ID           int             `json:"id"`
 	AIModelID    int             `json:"ai_model_id"`
+	AgentID      string          `json:"agent_id"`
 	ModelID      string          `json:"model_id"`
 	ProviderName string          `json:"provider_name"`
 	Parameters   json.RawMessage `json:"parameters"`
@@ -122,19 +124,19 @@ func GetActiveConfigForAgent(agentID string) (*AIModelConfigWithModel, error) {
 // ResolveModelParamsForAgent returns the effective model (model_id) and parameters to use
 // for the given agent, falling back to the platform default configuration when the agent
 // does not have an active configuration.
-func ResolveModelParamsForAgent(agentID string) (*ResolvedModelParams, error) {
+func ResolveModelParamsForAgent(agentID string) (*ResolvedAiModelConfig, error) {
 	// Try agent-scoped active configuration first
-	var out ResolvedModelParams
+	var out ResolvedAiModelConfig
 	var params string
 	err := db.DB.QueryRow(`
-        SELECT m.id, m.model_id, p.provider_name, COALESCE(c.parameters, '{}'::jsonb)::text
+        SELECT c.id, m.id, c.agent_id, m.model_id, p.provider_name, COALESCE(c.parameters, '{}'::jsonb)::text
         FROM ai_model_configs c
         JOIN ai_models m ON m.id = c.ai_model_id
         JOIN ai_providers p ON p.id = m.ai_provider_id
         WHERE c.agent_id = $1 AND c.is_active = TRUE
         ORDER BY c.created_at DESC
         LIMIT 1
-    `, agentID).Scan(&out.AIModelID, &out.ModelID, &out.ProviderName, &params)
+    `, agentID).Scan(&out.ID, &out.AIModelID, &out.AgentID, &out.ModelID, &out.ProviderName, &params)
 	if err == nil {
 		out.Parameters = json.RawMessage(params)
 		return &out, nil
@@ -143,17 +145,23 @@ func ResolveModelParamsForAgent(agentID string) (*ResolvedModelParams, error) {
 		return nil, err
 	}
 	// Fallback to platform default (agent_id IS NULL)
+	var agentIDNull sql.NullString
 	err = db.DB.QueryRow(`
-        SELECT m.id, m.model_id, p.provider_name, COALESCE(c.parameters, '{}'::jsonb)::text
+        SELECT c.id, m.id, c.agent_id, m.model_id, p.provider_name, COALESCE(c.parameters, '{}'::jsonb)::text
         FROM ai_model_configs c
         JOIN ai_models m ON m.id = c.ai_model_id
         JOIN ai_providers p ON p.id = m.ai_provider_id
         WHERE c.agent_id IS NULL AND c.is_active = TRUE
         ORDER BY c.created_at DESC
         LIMIT 1
-    `).Scan(&out.AIModelID, &out.ModelID, &out.ProviderName, &params)
+    `).Scan(&out.ID, &out.AIModelID, &agentIDNull, &out.ModelID, &out.ProviderName, &params)
 	if err != nil {
 		return nil, err
+	}
+	if agentIDNull.Valid {
+		out.AgentID = agentIDNull.String
+	} else {
+		out.AgentID = ""
 	}
 	out.Parameters = json.RawMessage(params)
 	return &out, nil
