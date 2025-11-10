@@ -12,7 +12,7 @@ import (
 	"github.com/lib/pq"
 )
 
-const platformDefaultModelID = "gpt-4o"
+const platformDefaultModelID = "gpt-4.1"
 
 type providerSeed struct {
 	ProviderName string          `json:"provider_name"`
