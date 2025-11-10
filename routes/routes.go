@@ -113,6 +113,8 @@ func RegisterRoutes(server *gin.Engine) {
 	authenticated.GET("/ai/models/by-model-id/:model_id", getAIModelByModelID)
 	authenticated.POST("/ai/model-configs", createAIModelConfig)
 	authenticated.PUT("/ai/model-configs/:id", updateAIModelConfig)
+	authenticated.GET("/ai/model-configs/agent/:agent_id", getActiveAIModelConfigForAgent)
+	authenticated.DELETE("/ai/model-configs/agent/:agent_id", deleteAgentActiveAIModelConfigs)
 	authenticated.GET("/ai/model-configs/default", getPlatformDefaultModelConfig)
 
 	// health check

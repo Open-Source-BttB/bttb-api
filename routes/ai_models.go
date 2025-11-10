@@ -1,6 +1,7 @@
 package routes
 
 import (
+	"bttb/db"
 	"bttb/models"
 	"database/sql"
 	"encoding/json"
@@ -147,4 +148,38 @@ func updateAIModelConfig(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, out)
+}
+
+// getActiveAIModelConfigForAgent returns the active ai_model_config (with model details) for an agent
+func getActiveAIModelConfigForAgent(c *gin.Context) {
+	agentID := strings.TrimSpace(c.Param("agent_id"))
+	if agentID == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid agent_id"})
+		return
+	}
+	cfg, err := models.ResolveModelParamsForAgent(agentID)
+	if err == sql.ErrNoRows {
+		c.JSON(http.StatusNotFound, gin.H{"error": "active config not found"})
+		return
+	} else if err != nil {
+		c.AbortWithError(http.StatusInternalServerError, err)
+		return
+	}
+	c.JSON(http.StatusOK, cfg)
+}
+
+// deleteAgentActiveAIModelConfigs deletes active ai_model_config rows for an agent
+func deleteAgentActiveAIModelConfigs(c *gin.Context) {
+	agentID := strings.TrimSpace(c.Param("agent_id"))
+	if agentID == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid agent_id"})
+		return
+	}
+	res, err := db.DB.Exec(`DELETE FROM ai_model_configs WHERE agent_id = $1 AND is_active = TRUE`, agentID)
+	if err != nil {
+		c.AbortWithError(http.StatusInternalServerError, err)
+		return
+	}
+	affected, _ := res.RowsAffected()
+	c.JSON(http.StatusOK, gin.H{"deleted": affected})
 }
