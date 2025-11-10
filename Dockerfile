@@ -21,6 +21,7 @@ COPY --from=builder /app/api /app/api
 COPY --from=builder /app/migrate /app/migrate
 COPY --from=builder /app/seed /app/seed
 COPY --from=builder /app/db/migrations /app/db/migrations
+COPY --from=builder /app/db/seed /app/db/seed
 
 EXPOSE 8000
 
