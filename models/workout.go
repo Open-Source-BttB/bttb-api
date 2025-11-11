@@ -2,19 +2,28 @@ package models
 
 import (
 	"bttb/db"
+	"database/sql"
 	"time"
 )
 
 type Workout struct {
-	ID          string    `json:"id"`
-	Name        string    `json:"name"`
-	UName       string    `json:"uname"`
-	Day         time.Time `json:"day"` // date-only
-	Description string    `json:"description"`
-	PlaylistID  string    `json:"playlist_id"`
+	ID            string    `json:"id"`
+	Name          string    `json:"name"`
+	UName         string    `json:"uname"`
+	Day           time.Time `json:"day"` // date-only
+	Description   string    `json:"description"`
+	PlaylistID    string    `json:"playlist_id"`
+	PlaylistTitle string    `json:"playlist_title"`
 }
 
 func UpsertWorkoutByDay(day time.Time, name, uname, description, playlistID string) (*Workout, error) {
+	// If playlistID is blank, use NULL; otherwise use the value
+	var playlistIDPtr interface{}
+	if playlistID == "" {
+		playlistIDPtr = nil
+	} else {
+		playlistIDPtr = playlistID
+	}
 	row := db.DB.QueryRow(`
         INSERT INTO workouts (day, name, uname, description, playlist_id)
         VALUES ($1, $2, $3, $4, $5)
@@ -25,16 +34,23 @@ func UpsertWorkoutByDay(day time.Time, name, uname, description, playlistID stri
             playlist_id = EXCLUDED.playlist_id,
             updated_at = NOW()
         RETURNING id, name, uname, day, description, playlist_id
-    `, day, name, uname, description, playlistID)
+    `, day, name, uname, description, playlistIDPtr)
 	var w Workout
-	if err := row.Scan(&w.ID, &w.Name, &w.UName, &w.Day, &w.Description, &w.PlaylistID); err != nil {
+	var playlistIDNull sql.NullString
+	if err := row.Scan(&w.ID, &w.Name, &w.UName, &w.Day, &w.Description, &playlistIDNull); err != nil {
 		return nil, err
+	}
+	if playlistIDNull.Valid {
+		w.PlaylistID = playlistIDNull.String
+	} else {
+		w.PlaylistID = ""
 	}
 	return &w, nil
 }
 
 func GetWorkoutByDay(day time.Time) (*Workout, error) {
 	var w Workout
+	var playlistIDNull sql.NullString
 	row := db.DB.QueryRow(`
         SELECT id, name, uname, day, description, playlist_id 
         FROM workouts 
@@ -42,8 +58,64 @@ func GetWorkoutByDay(day time.Time) (*Workout, error) {
         ORDER BY day DESC
         LIMIT 1
     `, day)
-	if err := row.Scan(&w.ID, &w.Name, &w.UName, &w.Day, &w.Description, &w.PlaylistID); err != nil {
+	if err := row.Scan(&w.ID, &w.Name, &w.UName, &w.Day, &w.Description, &playlistIDNull); err != nil {
 		return nil, err
 	}
+	if playlistIDNull.Valid {
+		w.PlaylistID = playlistIDNull.String
+	} else {
+		w.PlaylistID = ""
+	}
 	return &w, nil
+}
+
+// ListWorkouts returns workouts ordered by day desc with pagination
+func ListWorkouts(limit, offset int) ([]Workout, error) {
+	// rows, err := db.DB.Query(`
+	//     SELECT
+	//         w.id, w.name, w.uname, w.day, w.description, w.playlist_id,
+	//         p.title AS playlist_title
+	//     FROM workouts w
+	//     LEFT JOIN wyt_playlists p ON w.playlist_id = p.id
+	//     ORDER BY w.day DESC
+	//     LIMIT $1 OFFSET $2
+	// `, limit, offset)
+
+	rows, err := db.DB.Query(`
+        SELECT 
+            w.id, w.name, w.uname, w.day, w.description, w.playlist_id,
+            p.title AS playlist_title
+        FROM workouts w
+        LEFT JOIN wyt_playlists p ON w.playlist_id = p.id
+        ORDER BY w.day DESC
+    `)
+
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Workout
+	for rows.Next() {
+		var w Workout
+		var playlistIDNull sql.NullString
+		var playlistTitle sql.NullString
+		if err := rows.Scan(&w.ID, &w.Name, &w.UName, &w.Day, &w.Description, &playlistIDNull, &playlistTitle); err != nil {
+			return nil, err
+		}
+		if playlistIDNull.Valid {
+			w.PlaylistID = playlistIDNull.String
+		} else {
+			w.PlaylistID = ""
+		}
+		if playlistTitle.Valid {
+			w.PlaylistTitle = playlistTitle.String
+		} else {
+			w.PlaylistTitle = ""
+		}
+		out = append(out, w)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
 }

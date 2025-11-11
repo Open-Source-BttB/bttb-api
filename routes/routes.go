@@ -96,6 +96,9 @@ func RegisterRoutes(server *gin.Engine) {
 	authenticated.POST("/workout/:day", upsertWorkoutForDay)
 	authenticated.GET("/workout/:day", getWorkoutForDay)
 	authenticated.POST("/workout/progress", upsertWorkoutProgress)
+	//
+	// authenticated.GET("/workouts/:day", getWorkoutForDay)
+	authenticated.GET("/workouts", listWorkouts)
 
 	// audio transcription (SSE emulated streaming)
 	authenticated.POST("/audio/transcriptions/stream", streamAudioTranscription)

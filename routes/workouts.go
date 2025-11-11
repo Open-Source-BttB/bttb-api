@@ -5,6 +5,7 @@ import (
 	"bttb/services"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -81,7 +82,7 @@ func processWytPlaylist(c *gin.Context) {
 type upsertWorkoutRequest struct {
 	Name        string `json:"name" binding:"required"`
 	UName       string `json:"uname"`
-	PlaylistID  string `json:"wyt_playlist_id" binding:"required"`
+	PlaylistID  string `json:"wyt_playlist_id"`
 	Description string `json:"description"`
 }
 
@@ -104,7 +105,7 @@ func upsertWorkoutForDay(c *gin.Context) {
 	}
 	w, err := models.UpsertWorkoutByDay(day, req.Name, uname, req.Description, req.PlaylistID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		c.AbortWithError(http.StatusInternalServerError, err)
 		return
 	}
 	c.JSON(http.StatusOK, w)
@@ -240,4 +241,30 @@ func upsertWorkoutProgress(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"status": "ok"})
+}
+
+// GET /workouts?limit=20&offset=0
+func listWorkouts(c *gin.Context) {
+	limit := 20
+	offset := 0
+	if v := c.Query("limit"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 && n <= 100 {
+			limit = n
+		}
+	}
+	if v := c.Query("offset"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n >= 0 {
+			offset = n
+		}
+	}
+	items, err := models.ListWorkouts(limit, offset)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"items":  items,
+		"limit":  limit,
+		"offset": offset,
+	})
 }
