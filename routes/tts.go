@@ -33,12 +33,19 @@ func streamTTS(c *gin.Context) {
 
 	voice := req.Voice
 	if voice == "" {
+		// nova', 'shimmer', 'echo', 'onyx', 'fable', 'alloy', 'ash', 'sage' or 'coral'\
 		voice = string(openai.AudioSpeechNewParamsVoiceAlloy)
+		// voice = string(openai.AudioSpeechNewParamsVoiceShimmer)
+		// voice = string(openai.AudioSpeechNewParamsVoiceEcho)
+		// voice = string(openai.AudioSpeechNewParamsVoiceAsh)
+		// voice = string(openai.AudioSpeechNewParamsVoiceSage)
+		// voice = string(openai.AudioSpeechNewParamsVoiceCoral)
 	}
+
 	format := strings.ToLower(req.Format)
 	if format == "" {
-		// format = string(openai.AudioSpeechNewParamsResponseFormatWAV)
-		format = string(openai.AudioSpeechNewParamsResponseFormatPCM)
+		format = string(openai.AudioSpeechNewParamsResponseFormatWAV)
+		// format = string(openai.AudioSpeechNewParamsResponseFormatPCM)
 	}
 	contentType := map[string]string{
 		"mp3":  "audio/mpeg",
