@@ -48,17 +48,32 @@ func UpsertWorkoutByDay(day time.Time, name, uname, description, playlistID stri
 	return &w, nil
 }
 
-func GetWorkoutByDay(day time.Time) (*Workout, error) {
+func GetWorkoutByDay(day time.Time, strict bool) (*Workout, error) {
 	var w Workout
 	var playlistIDNull sql.NullString
-	row := db.DB.QueryRow(`
-        SELECT id, name, uname, day, description, playlist_id 
-        FROM workouts 
-        WHERE day <= $1
-        ORDER BY day DESC
-        LIMIT 1
-    `, day)
-	if err := row.Scan(&w.ID, &w.Name, &w.UName, &w.Day, &w.Description, &playlistIDNull); err != nil {
+	var query string
+	if strict {
+		query = `
+			SELECT id, name, uname, day, description, playlist_id 
+			FROM workouts 
+			WHERE day = $1
+		`
+	} else {
+		query = `
+			SELECT id, name, uname, day, description, playlist_id 
+			FROM workouts 
+			WHERE day <= $1 AND playlist_id IS NOT NULL
+			ORDER BY day DESC
+			LIMIT 1
+		`
+	}
+	row := db.DB.QueryRow(query, day)
+	err := row.Scan(&w.ID, &w.Name, &w.UName, &w.Day, &w.Description, &playlistIDNull)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			// No workout found
+			return nil, nil
+		}
 		return nil, err
 	}
 	if playlistIDNull.Valid {

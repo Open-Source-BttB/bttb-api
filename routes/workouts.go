@@ -3,7 +3,6 @@ package routes
 import (
 	"bttb/models"
 	"bttb/services"
-	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -128,6 +127,7 @@ func sanitizeUname(s string) string {
 // GET /workout/:day
 func getWorkoutForDay(c *gin.Context) {
 	dayStr := c.Param("day")
+	strict := c.Query("strict") == "true"
 	var day time.Time
 	var err error
 	if dayStr == "today" {
@@ -140,26 +140,43 @@ func getWorkoutForDay(c *gin.Context) {
 		}
 	}
 
-	fmt.Println("day", day)
-	w, err := models.GetWorkoutByDay(day)
-	if err != nil {
+	w, err := models.GetWorkoutByDay(day, strict)
+	if w == nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "workout not found"})
 		return
 	}
-	playlist, err := models.GetWytPlaylistByID(w.PlaylistID)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
-	videos, err := models.ListWytVideosByPlaylist(playlist.ID)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
+
 	librarianAgentID, err := models.ResolveAlias("agent", "librarian")
 	if err != nil {
 		librarianAgentID = ""
 	}
+
+	if w.PlaylistID == "" {
+		c.JSON(http.StatusOK, gin.H{
+			"workout": gin.H{
+				"day":         w.Day.Format("2006-01-02"),
+				"id":          w.ID,
+				"name":        w.Name,
+				"description": w.Description,
+				"playlist_id": w.PlaylistID,
+			},
+			"agent_id": librarianAgentID,
+		})
+
+		return
+	}
+
+	playlist, err := models.GetWytPlaylistByID(w.PlaylistID)
+	if err != nil {
+		c.AbortWithError(http.StatusInternalServerError, err)
+		return
+	}
+	videos, err := models.ListWytVideosByPlaylist(playlist.ID)
+	if err != nil {
+		c.AbortWithError(http.StatusInternalServerError, err)
+		return
+	}
+
 	c.JSON(http.StatusOK, gin.H{
 		"workout": gin.H{
 			"day":         w.Day.Format("2006-01-02"),
