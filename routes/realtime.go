@@ -79,7 +79,8 @@ func createRealtimeSession(c *gin.Context) {
 	// Default voice recommended by docs (marin/cedar). Allow override.
 	voice := strings.TrimSpace(req.Voice)
 	if voice == "" {
-		voice = string(realtime.RealtimeAudioConfigOutputVoiceCedar)
+		// voice = string(realtime.RealtimeAudioConfigOutputVoiceCedar)
+		voice = string(realtime.RealtimeAudioConfigOutputVoiceAsh)
 	}
 
 	// Map audio formats (default to audio/pcm 24000 for both IO)
