@@ -1,0 +1,33 @@
+### Upload YouTube Content CSV
+# Note: Replace /path/to/your/file.csv with the actual absolute path to your CSV file
+# The CSV should have headers matching the expected column names (case-insensitive)
+POST {{host}}/youtube/content/upload-csv
+Content-Type: multipart/form-data; boundary=----WebKitFormBoundary7MA4YWxkTrZu0gW
+
+------WebKitFormBoundary7MA4YWxkTrZu0gW
+Content-Disposition: form-data; name="csv"; filename="youtube_content.csv"
+Content-Type: text/csv
+
+< ./AirTable version - CONTENT SGE - Spiritual Grown Encouragers(in).csv
+------WebKitFormBoundary7MA4YWxkTrZu0gW--
+
+###
+### Example CSV headers (case-insensitive, variations accepted):
+# title, old_prog_id, Program Long Name, Date (from AGENDAS), Speakers, topics, Notes, Transcript, Description, YouTube id, Scripture, Respond, Prayer, Keywords
+#
+### Expected CSV format:
+# - title: text
+# - old_prog_id: text (stored as prog_id)
+# - Program Long Name: text (stored as prog_name)
+# - Date (from AGENDAS): date in various formats (stored as prog_date)
+# - Speakers: comma-separated list (stored as array)
+# - topics: comma-separated list (stored as array)
+# - Notes: text
+# - Transcript: text
+# - Description: text
+# - YouTube id: YouTube URL or ID (extracts ID, stored as youtube_id)
+# - Scripture: comma-separated verses like "Jeremiah 29:11, Psalm 25:16-18" (stored as array)
+# - Respond: text
+# - Prayer: text
+# - Keywords: comma-separated list (stored as array)
+

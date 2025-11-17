@@ -75,7 +75,7 @@ go run db/migrate/main.go -up -path file://db/migrations
 Seed scripts live under `db/seed/`.
 
 ```bash
-go run db/seed/main.go
+go run ./db/seed
 ```
 
 Selective seeds

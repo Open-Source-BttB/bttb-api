@@ -100,6 +100,13 @@ func RegisterRoutes(server *gin.Engine) {
 	// authenticated.GET("/workouts/:day", getWorkoutForDay)
 	authenticated.GET("/workouts", listWorkouts)
 
+	// YouTube channel video processing
+	// authenticated.POST("/youtube/channels/:channel_id/process", processYouTubeChannelVideos)
+	// authenticated.GET("/youtube/channels/search", searchYouTubeChannels)
+
+	// YouTube content CSV upload
+	authenticated.POST("/youtube/content/upload-csv", uploadYouTubeContentCSV)
+
 	// audio transcription (SSE emulated streaming)
 	authenticated.POST("/audio/transcriptions/stream", streamAudioTranscription)
 	authenticated.POST("/audio/transcriptions", transcribeAudio)

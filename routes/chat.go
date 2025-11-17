@@ -58,6 +58,12 @@ var toolDefs = []struct {
 		Fn:          tools.StoreMemory,
 		JSONSchema:  tools.MemoryJSONSchema,
 	},
+	{
+		Name:        tools.SearchYouTubeContentToolName,
+		Description: tools.SearchYouTubeContentToolDescription,
+		Fn:          tools.SearchYouTubeContent,
+		JSONSchema:  tools.SearchYouTubeContentJSONSchema,
+	},
 }
 
 // turnResponse handles chat requests and streams responses
