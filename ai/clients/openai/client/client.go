@@ -689,7 +689,7 @@ func (c *OpenAIClient) ResponseStream(ctx context.Context, req *ChatRequest) (
 		if req.ReasoningEffort != nil {
 			newParams.Reasoning = responses.ReasoningParam{
 				Effort:  shared.ReasoningEffort(*req.ReasoningEffort),
-				Summary: shared.ReasoningSummary(shared.ReasoningSummaryDetailed),
+				Summary: shared.ReasoningSummary(shared.ReasoningGenerateSummaryAuto),
 			}
 		}
 		// MaxOutputTokens
