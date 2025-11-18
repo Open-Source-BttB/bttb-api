@@ -4,7 +4,6 @@ import (
 	"bttb/jobs"
 	"bttb/models"
 	"bttb/templates"
-	"bttb/tools"
 	"bttb/utils"
 	"database/sql"
 	"encoding/json"
@@ -75,42 +74,35 @@ func BuildConversationInstructions(userID string, conversation *models.ChatConve
 	}
 
 	// Add instructions for using YouTube content search tool
-	youtubeToolInstructions := `
-	
-You are not allowed to fetch or infer any real YouTube data.
+	// 	youtubeToolInstructions := `
 
-You must ONLY use the internal database of videos available through the ` + tools.SearchYouTubeContentToolName + ` tool.
+	// You are not allowed to fetch or infer any real YouTube data.
 
-You MUST call ` + tools.SearchYouTubeContentToolName + ` tool when:
-- The user asks about video content, tags, transcripts, summaries, YouTube IDs, recommendations, or video metadata.
-- The user asks about topics, themes, or concepts that might have related video content
-- The user wants video suggestions or recommendations
-- The user asks questions that could be answered with relevant video content
-- You want to provide additional resources beyond your text response
+	// You must ONLY use the internal database of videos available through the ` + tools.SearchYouTubeContentToolName + ` tool.
 
-Do not hallucinate or fabricate real YouTube information.
-Do not search real YouTube.
-Do not guess YouTube content or IDs.
+	// You MUST call ` + tools.SearchYouTubeContentToolName + ` tool when:
+	// - The user asks about video content, tags, transcripts, summaries, YouTube IDs, recommendations, or video metadata.
+	// - The user asks about topics, themes, or concepts that might have related video content
+	// - The user wants video suggestions or recommendations
+	// - The user asks questions that could be answered with relevant video content
+	// - You want to provide additional resources beyond your text response
 
-You have access ONLY to the sandboxed internal list.
+	// Do not hallucinate or fabricate real YouTube information.
+	// Do not search real YouTube.
+	// Do not guess YouTube content or IDs.
 
-When the tool ` + tools.SearchYouTubeContentToolName + ` returns relevant videos, choose one and include the following information in your final response:
-- Video title (from the tool response)
-- YouTube ID (ONLY from the tool response). When presenting any video, you MUST output the YouTube ID in the following exact format: 
-YouTube ID: {youtube_id}
-- Brief reason why it's relevant
+	// You have access ONLY to the sandboxed internal list.
 
-Example:
-User: What are some videos about the topic of love?
-Assistant: I found a video that is relevant to the topic of love.
-Video title: {video_title}
-YouTube ID: {youtube_id}
-Brief reason why it's relevant: {brief_reason}
+	// When the tool ` + tools.SearchYouTubeContentToolName + ` returns relevant videos, choose one and include the following information in your final response:
+	// - Video title (from the tool response)
+	// - YouTube ID (ONLY from the tool response). When presenting any video, you MUST output the YouTube ID in the following exact format:
+	// YouTube ID: {valid_youtube_id_from_tool_response}
+	// - Brief reason why it's relevant
 
-Return only one video suggestion.
-Your response should include both your text answer AND the video suggestion together.`
+	// Return only one video suggestion.
+	// Your response should include both your text answer AND the video suggestion together.`
 
-	systemPrompt += youtubeToolInstructions
+	// 	systemPrompt += youtubeToolInstructions
 
 	return systemPrompt, nil
 }
