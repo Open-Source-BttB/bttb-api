@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -220,11 +221,21 @@ func uploadYouTubeContentCSV(c *gin.Context) {
 		return
 	}
 
-	// Enqueue embedding jobs for first 10 rows with youtube_id
+	// Enqueue embedding jobs for rows with youtube_id
 	// Skip rows that already have embeddings
+	// Get maxEmbeddingJobs from query parameter or form data, default to 10
+	maxEmbeddingJobs := 10
+	if maxJobsStr := c.Query("max_embedding_jobs"); maxJobsStr != "" {
+		if parsed, err := strconv.Atoi(maxJobsStr); err == nil && parsed > 0 {
+			maxEmbeddingJobs = parsed
+		}
+	} else if maxJobsStr := c.PostForm("max_embedding_jobs"); maxJobsStr != "" {
+		if parsed, err := strconv.Atoi(maxJobsStr); err == nil && parsed > 0 {
+			maxEmbeddingJobs = parsed
+		}
+	}
 	embeddingJobsEnqueued := 0
-	maxEmbeddingJobs := 30
-	for i, content := range contents {
+	for _, content := range contents {
 		if embeddingJobsEnqueued >= maxEmbeddingJobs {
 			break
 		}
@@ -237,9 +248,9 @@ func uploadYouTubeContentCSV(c *gin.Context) {
 			}
 		}
 		// Prevent processing more than needed
-		if i >= maxEmbeddingJobs*2 {
-			break
-		}
+		// if i >= maxEmbeddingJobs*2 {
+		// 	break
+		// }
 	}
 
 	c.JSON(http.StatusOK, gin.H{
