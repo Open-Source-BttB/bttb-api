@@ -13,8 +13,8 @@ import (
 	"github.com/openai/openai-go/v3/option"
 )
 
-const SearchYouTubeContentToolName string = "search_youtube_content"
-const SearchYouTubeContentToolDescription string = "Search for relevant YouTube content using semantic similarity. Use this tool when the user asks about topics, themes, or wants video suggestions. Returns 1-3 most relevant videos based on the query."
+const SearchYouTubeContentToolName string = "get_relevant_videos"
+const SearchYouTubeContentToolDescription string = "Return a list of videos from the internal video database. Never use real YouTube data."
 
 // SearchYouTubeContentJSONSchema defines arguments the LLM should provide when calling this tool.
 const SearchYouTubeContentJSONSchema string = `{
@@ -24,7 +24,7 @@ const SearchYouTubeContentJSONSchema string = `{
   "properties": {
     "query": {
       "type": "string",
-      "description": "The search query describing what YouTube content to find. Be specific about topics, themes, or concepts the user is interested in."
+      "description": "Semantic query to search for relevant videos. Be specific about topics, themes, or concepts the user is interested in."
     }
   },
   "required": ["query"],
