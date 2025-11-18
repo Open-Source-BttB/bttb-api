@@ -8,7 +8,6 @@ services:
       - "8001:8001"
     volumes:
       - .:/app
-      - ./migrations:/app/migrations
     restart: unless-stopped
     depends_on:
       - bttb-db
