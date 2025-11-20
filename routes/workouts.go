@@ -11,71 +11,117 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// POST /wytprocess/:playlist_id
+// Helper function to process a single video and add it to a playlist
+func processVideoForPlaylist(playlistID string, videoID, title, description, thumbnailURL string, orderIndex float64) error {
+	// Extract DESCRIPTION, ORDER, P.LEVEL from description
+	parsedDesc, parsedOrder, parsedPLevel := services.ExtractWorkoutMeta(description)
+	descToSave := parsedDesc
+	if descToSave == "" {
+		descToSave = description
+	}
+
+	if parsedOrder != nil {
+		orderIndex = float64(*parsedOrder)
+	}
+	pLevel := 0
+	if parsedPLevel != nil {
+		pLevel = *parsedPLevel
+	}
+
+	_, err := models.UpsertWytVideo(models.WytVideo{
+		YtID:         videoID,
+		PlaylistID:   &playlistID,
+		Title:        title,
+		Description:  descToSave,
+		ThumbnailURL: thumbnailURL,
+		Duration:     0,
+		PLevel:       pLevel,
+		OrderIndex:   orderIndex,
+	})
+	return err
+}
+
+// POST /wytprocess
 func processWytPlaylist(c *gin.Context) {
 	var payload struct {
-		PlaylistID string `json:"playlist_id" binding:"required"`
+		PlaylistID string `json:"playlist_id,omitempty"`
+		VideoID    string `json:"video_id,omitempty"`
 	}
 	if err := c.ShouldBindJSON(&payload); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Missing or invalid playlist_id"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request payload"})
 		return
 	}
-	playlistID := payload.PlaylistID
 
-	// Log playlistID for debugging
-	// (we use fmt.Println here but you could use a logger if present)
-	println("Processing playlistID:", playlistID)
+	// Validate that exactly one of playlist_id or video_id is provided
+	playlistID := payload.PlaylistID
+	videoID := payload.VideoID
+
+	if (playlistID == "" && videoID == "") || (playlistID != "" && videoID != "") {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Provide exactly one of playlist_id or video_id"})
+		return
+	}
 
 	yt := services.NewYouTubeService()
+	var playlist *models.WytPlaylist
+	var videosCount int
 
-	title, description, err := yt.GetPlaylistDetails(playlistID)
-	if err != nil {
-		c.JSON(http.StatusBadGateway, gin.H{"error": err.Error()})
-		return
-	}
-	playlist, err := models.UpsertWytPlaylistByYtID(playlistID, title, description)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
+	if playlistID != "" {
+		// Process playlist
+		println("Processing playlistID:", playlistID)
 
-	items, err := yt.GetPlaylistItems(playlistID, 50)
-	if err != nil {
-		c.JSON(http.StatusBadGateway, gin.H{"error": err.Error()})
-		return
-	}
-	for idx, it := range items {
-		// Extract DESCRIPTION, ORDER, P.LEVEL from description
-		parsedDesc, parsedOrder, parsedPLevel := services.ExtractWorkoutMeta(it.Description)
-		descToSave := parsedDesc
-		if descToSave == "" {
-			descToSave = it.Description
+		title, description, err := yt.GetPlaylistDetails(playlistID)
+		if err != nil {
+			c.JSON(http.StatusBadGateway, gin.H{"error": err.Error()})
+			return
 		}
-		orderIndex := float64(idx)
-		if parsedOrder != nil {
-			orderIndex = float64(*parsedOrder)
-		}
-		pLevel := 0
-		if parsedPLevel != nil {
-			pLevel = *parsedPLevel
-		}
-		_, err := models.UpsertWytVideo(models.WytVideo{
-			YtID:         it.VideoID,
-			PlaylistID:   &playlist.ID,
-			Title:        it.Title,
-			Description:  descToSave,
-			ThumbnailURL: it.ThumbnailURL,
-			Duration:     0,
-			PLevel:       pLevel,
-			OrderIndex:   orderIndex,
-		})
+		playlist, err = models.UpsertWytPlaylist(&playlistID, title, description)
 		if err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 			return
 		}
+
+		items, err := yt.GetPlaylistItems(playlistID, 50)
+		if err != nil {
+			c.JSON(http.StatusBadGateway, gin.H{"error": err.Error()})
+			return
+		}
+
+		for idx, it := range items {
+			err := processVideoForPlaylist(playlist.ID, it.VideoID, it.Title, it.Description, it.ThumbnailURL, float64(idx))
+			if err != nil {
+				c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+				return
+			}
+		}
+		videosCount = len(items)
+
+	} else {
+		// Process single video
+		println("Processing videoID:", videoID)
+
+		title, description, thumbnailURL, err := yt.GetVideoDetails(videoID)
+		if err != nil {
+			c.JSON(http.StatusBadGateway, gin.H{"error": err.Error()})
+			return
+		}
+
+		// Create playlist with NULL ytid for individual video
+		playlist, err = models.UpsertWytPlaylist(nil, title, description)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			return
+		}
+
+		// Process the single video
+		err = processVideoForPlaylist(playlist.ID, videoID, title, description, thumbnailURL, 0)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			return
+		}
+		videosCount = 1
 	}
 
-	c.JSON(http.StatusOK, gin.H{"playlist": playlist, "videos_count": len(items)})
+	c.JSON(http.StatusOK, gin.H{"playlist": playlist, "videos_count": videosCount})
 }
 
 type upsertWorkoutRequest struct {

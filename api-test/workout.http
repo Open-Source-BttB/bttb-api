@@ -14,6 +14,14 @@ Content-Type: application/json
 }
 
 ###
+POST {{host}}/wytprocess
+Content-Type: application/json
+
+{
+	"video_id": "dQw4w9WgXcQ"
+}
+
+###
 POST {{host}}/workout/2025-10-18
 Content-Type: application/json
 

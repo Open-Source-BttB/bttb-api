@@ -56,6 +56,20 @@ type ytPlaylistItemsResponse struct {
 	NextPageToken string `json:"nextPageToken"`
 }
 
+type ytVideoSnippet struct {
+	Title       string `json:"title"`
+	Description string `json:"description"`
+	Thumbnails  map[string]struct {
+		URL string `json:"url"`
+	} `json:"thumbnails"`
+}
+
+type ytVideosResponse struct {
+	Items []struct {
+		Snippet ytVideoSnippet `json:"snippet"`
+	} `json:"items"`
+}
+
 func (s *YouTubeService) GetPlaylistDetails(playlistID string) (title, description string, err error) {
 	if s.apiKey == "" {
 		return "", "", errors.New("missing YOUTUBE_API_KEY")
@@ -93,6 +107,48 @@ func (s *YouTubeService) GetPlaylistDetails(playlistID string) (title, descripti
 		return "", "", errors.New("playlist not found")
 	}
 	return data.Items[0].Snippet.Title, data.Items[0].Snippet.Description, nil
+}
+
+func (s *YouTubeService) GetVideoDetails(videoID string) (title, description, thumbnailURL string, err error) {
+	if s.apiKey == "" {
+		return "", "", "", errors.New("missing YOUTUBE_API_KEY")
+	}
+	endpoint := "https://www.googleapis.com/youtube/v3/videos"
+	q := url.Values{}
+	q.Set("part", "snippet")
+	q.Set("id", videoID)
+	q.Set("key", s.apiKey)
+	reqUrl := endpoint + "?" + q.Encode()
+
+	fmt.Println("YouTube video details request URL:", reqUrl)
+
+	resp, err := s.httpClient.Get(reqUrl)
+	if err != nil {
+		return "", "", "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return "", "", "", fmt.Errorf("youtube videos status %d", resp.StatusCode)
+	}
+
+	var data ytVideosResponse
+	if err := json.NewDecoder(resp.Body).Decode(&data); err != nil {
+		return "", "", "", err
+	}
+
+	if len(data.Items) == 0 {
+		return "", "", "", errors.New("video not found")
+	}
+
+	video := data.Items[0]
+	thumb := ""
+	if t, ok := video.Snippet.Thumbnails["high"]; ok && t.URL != "" {
+		thumb = t.URL
+	} else if t, ok := video.Snippet.Thumbnails["default"]; ok {
+		thumb = t.URL
+	}
+
+	return video.Snippet.Title, video.Snippet.Description, thumb, nil
 }
 
 type PlaylistItem struct {

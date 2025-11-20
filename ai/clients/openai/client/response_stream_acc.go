@@ -43,6 +43,13 @@ type ResponseStreamAcc struct {
 		text         string
 	}
 
+	// output item added events queue
+	outputItemAddedQueue []struct {
+		outputIndex int64
+		itemType    string
+		itemID      string
+	}
+
 	// function_call state per output index
 	funcByIndex map[int64]*struct {
 		id        string
@@ -127,6 +134,35 @@ func (a *ResponseStreamAcc) Add(ev responses.ResponseStreamEventUnion) {
 
 	case "response.output_item.added":
 		added := ev.AsResponseOutputItemAdded()
+		// Store output item added event
+		itemType := "unknown"
+		itemID := ""
+		switch v := added.Item.AsAny().(type) {
+		case responses.ResponseOutputMessage:
+			itemType = "message"
+			itemID = v.ID
+		case responses.ResponseFunctionToolCall:
+			itemType = "function_call"
+			itemID = v.ID
+		case responses.ResponseReasoningItem:
+			itemType = "reasoning"
+			itemID = v.ID
+		case responses.ResponseFunctionWebSearch:
+			itemType = "web_search"
+			itemID = v.ID
+		case responses.ResponseOutputItemImageGenerationCall:
+			itemType = "image_generation"
+			itemID = v.ID
+		case responses.ResponseFileSearchToolCall:
+			itemType = "file_search"
+			itemID = v.ID
+		}
+		a.outputItemAddedQueue = append(a.outputItemAddedQueue, struct {
+			outputIndex int64
+			itemType    string
+			itemID      string
+		}{outputIndex: added.OutputIndex, itemType: itemType, itemID: itemID})
+
 		switch v := added.Item.AsAny().(type) {
 		case responses.ResponseOutputMessage:
 			if _, ok := a.textByIndex[added.OutputIndex]; !ok {
@@ -255,6 +291,16 @@ func (a *ResponseStreamAcc) JustContentPartAdded() (text string, refusal string,
 	ev := a.contentPartAddedQueue[0]
 	a.contentPartAddedQueue = a.contentPartAddedQueue[1:]
 	return ev.text, ev.refusal, true
+}
+
+// JustOutputItemAdded returns the most recent output item added event, if any.
+func (a *ResponseStreamAcc) JustOutputItemAdded() (outputIndex int64, itemType string, itemID string, ok bool) {
+	if len(a.outputItemAddedQueue) == 0 {
+		return 0, "", "", false
+	}
+	ev := a.outputItemAddedQueue[0]
+	a.outputItemAddedQueue = a.outputItemAddedQueue[1:]
+	return ev.outputIndex, ev.itemType, ev.itemID, true
 }
 
 // JustContentPartDone returns the most recent content part done event, if any.

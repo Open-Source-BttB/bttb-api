@@ -22,8 +22,7 @@ func UpsertWytVideo(v WytVideo) (*WytVideo, error) {
 	row := db.DB.QueryRow(`
         INSERT INTO wyt_videos (ytid, playlist_id, title, description, thumbnail_url, duration, plevel, order_index)
         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-        ON CONFLICT (ytid) DO UPDATE SET
-            playlist_id = EXCLUDED.playlist_id,
+        ON CONFLICT (ytid, playlist_id) DO UPDATE SET
             title = EXCLUDED.title,
             description = EXCLUDED.description,
             thumbnail_url = EXCLUDED.thumbnail_url,
