@@ -1,3 +1,4 @@
+ALTER TABLE workout_tracking DROP CONSTRAINT IF EXISTS workout_tracking_yt_video_id_fkey;
 ALTER TABLE wyt_playlists ALTER COLUMN ytid DROP NOT NULL;
 ALTER TABLE wyt_videos DROP CONSTRAINT IF EXISTS wyt_videos_ytid_key;
 
