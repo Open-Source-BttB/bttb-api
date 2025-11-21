@@ -3,7 +3,6 @@ package routes
 import (
 	"context"
 	"encoding/json"
-	"io"
 	"log"
 	"net/http"
 	"strings"
@@ -15,7 +14,7 @@ import (
 
 	"bttb/models"
 	"bttb/services"
-	"bttb/utils"
+	"bttb/tools"
 )
 
 type realtimeSessionRequest struct {
@@ -28,6 +27,38 @@ type realtimeSessionRequest struct {
 	VADMode      string   `json:"vad_mode"`      // server_vad | semantic_vad
 	//
 	ConversationID string `json:"conversation_id"`
+}
+
+var realtimeToolDefs = []struct {
+	Name        string
+	Description string
+	Fn          interface{}
+	JSONSchema  string
+}{
+	// {
+	// 	Name:        tools.CalculatorToolName,
+	// 	Description: tools.CalculatorToolDescription,
+	// 	Fn:          tools.Calculator,
+	// 	JSONSchema:  tools.CalculatorJSONSchema,
+	// },
+	{
+		Name:        tools.WeatherToolName,
+		Description: tools.WeatherToolDescription,
+		Fn:          tools.Weather,
+		JSONSchema:  tools.WeatherJSONSchema,
+	},
+	{
+		Name:        tools.MemoryToolName,
+		Description: tools.MemoryToolDescription,
+		Fn:          tools.StoreMemory,
+		JSONSchema:  tools.MemoryJSONSchema,
+	},
+	{
+		Name:        tools.SearchYouTubeContentToolName,
+		Description: tools.SearchYouTubeContentToolDescription,
+		Fn:          tools.SearchYouTubeContent,
+		JSONSchema:  tools.SearchYouTubeContentJSONSchema,
+	},
 }
 
 // createRealtimeSession creates a server-side Realtime session client secret
@@ -179,6 +210,27 @@ func createRealtimeSession(c *gin.Context) {
 		sess.Audio.Output.Speed = openai.Float(s)
 	}
 
+	// Add tools to the session
+	var sessionTools realtime.RealtimeToolsConfigParam
+	for _, tool := range realtimeToolDefs {
+		// Parse JSON schema string into object
+		var parameters map[string]interface{}
+		if err := json.Unmarshal([]byte(tool.JSONSchema), &parameters); err != nil {
+			log.Printf("Error parsing JSON schema for tool %s: %v", tool.Name, err)
+			continue
+		}
+
+		sessionTools = append(sessionTools, realtime.RealtimeToolsConfigUnionParam{
+			OfFunction: &realtime.RealtimeFunctionToolParam{
+				Name:        openai.String(tool.Name),
+				Description: openai.String(tool.Description),
+				Parameters:  parameters,
+				Type:        realtime.RealtimeFunctionToolTypeFunction,
+			},
+		})
+	}
+	sess.Tools = sessionTools
+
 	client := openai.NewClient()
 	params := realtime.ClientSecretNewParams{
 		Session: realtime.ClientSecretNewParamsSessionUnion{OfRealtime: sess},
@@ -199,166 +251,166 @@ func createRealtimeSession(c *gin.Context) {
 	c.JSON(http.StatusOK, res)
 }
 
-func createRealtimeSession1(c *gin.Context) {
-	var req realtimeSessionRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request body"})
-		return
-	}
+// func createRealtimeSession1(c *gin.Context) {
+// 	var req realtimeSessionRequest
+// 	if err := c.ShouldBindJSON(&req); err != nil {
+// 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request body"})
+// 		return
+// 	}
 
-	// Optionally build instructions based on conversation context and merge with req.Instructions
-	var builtInstructions string
-	// if strings.TrimSpace(req.ConversationID) != "" {
-	// 	userIDValue, exists := c.Get("user_id")
-	// 	if !exists {
-	// 		c.JSON(http.StatusUnauthorized, gin.H{"error": "User ID not found in context"})
-	// 		return
-	// 	}
-	// 	userID, ok := userIDValue.(string)
-	// 	if !ok {
-	// 		c.JSON(http.StatusUnauthorized, gin.H{"error": "User ID is not a string"})
-	// 		return
-	// 	}
-	// 	if conv, err := models.GetChatConversationByID(req.ConversationID); err == nil && conv != nil && conv.UserID == userID {
-	// 		if instr, err := services.BuildConversationInstructions(userID, conv); err == nil {
-	// 			builtInstructions = instr
-	// 		} else {
-	// 			log.Printf("Error building conversation instructions: %v", err)
-	// 		}
-	// 	} else if err != nil {
-	// 		c.JSON(http.StatusNotFound, gin.H{"error": "Conversation not found"})
-	// 		return
-	// 	} else {
-	// 		c.JSON(http.StatusForbidden, gin.H{"error": "You are not authorized to access this conversation"})
-	// 		return
-	// 	}
-	// }
-	mergedInstructions := strings.TrimSpace(builtInstructions)
-	if s := strings.TrimSpace(req.Instructions); s != "" {
-		if mergedInstructions != "" {
-			mergedInstructions = mergedInstructions + "\n\n" + s
-		} else {
-			mergedInstructions = s
-		}
-	}
+// 	// Optionally build instructions based on conversation context and merge with req.Instructions
+// 	var builtInstructions string
+// 	// if strings.TrimSpace(req.ConversationID) != "" {
+// 	// 	userIDValue, exists := c.Get("user_id")
+// 	// 	if !exists {
+// 	// 		c.JSON(http.StatusUnauthorized, gin.H{"error": "User ID not found in context"})
+// 	// 		return
+// 	// 	}
+// 	// 	userID, ok := userIDValue.(string)
+// 	// 	if !ok {
+// 	// 		c.JSON(http.StatusUnauthorized, gin.H{"error": "User ID is not a string"})
+// 	// 		return
+// 	// 	}
+// 	// 	if conv, err := models.GetChatConversationByID(req.ConversationID); err == nil && conv != nil && conv.UserID == userID {
+// 	// 		if instr, err := services.BuildConversationInstructions(userID, conv); err == nil {
+// 	// 			builtInstructions = instr
+// 	// 		} else {
+// 	// 			log.Printf("Error building conversation instructions: %v", err)
+// 	// 		}
+// 	// 	} else if err != nil {
+// 	// 		c.JSON(http.StatusNotFound, gin.H{"error": "Conversation not found"})
+// 	// 		return
+// 	// 	} else {
+// 	// 		c.JSON(http.StatusForbidden, gin.H{"error": "You are not authorized to access this conversation"})
+// 	// 		return
+// 	// 	}
+// 	// }
+// 	mergedInstructions := strings.TrimSpace(builtInstructions)
+// 	if s := strings.TrimSpace(req.Instructions); s != "" {
+// 		if mergedInstructions != "" {
+// 			mergedInstructions = mergedInstructions + "\n\n" + s
+// 		} else {
+// 			mergedInstructions = s
+// 		}
+// 	}
 
-	vadType := "semantic_vad"
-	if strings.ToLower(strings.TrimSpace(req.VADMode)) == "server_vad" {
-		vadType = "server_vad"
-	}
+// 	vadType := "semantic_vad"
+// 	if strings.ToLower(strings.TrimSpace(req.VADMode)) == "server_vad" {
+// 		vadType = "server_vad"
+// 	}
 
-	// Map input/output formats when provided (defaults handled by API: pcm16)
-	mapFormat := func(f string) string {
-		switch strings.ToLower(strings.TrimSpace(f)) {
-		case "pcmu":
-			return "g711_ulaw"
-		case "pcma":
-			return "g711_alaw"
-		case "pcm":
-			fallthrough
-		default:
-			return "pcm16"
-		}
-	}
+// 	// Map input/output formats when provided (defaults handled by API: pcm16)
+// 	mapFormat := func(f string) string {
+// 		switch strings.ToLower(strings.TrimSpace(f)) {
+// 		case "pcmu":
+// 			return "g711_ulaw"
+// 		case "pcma":
+// 			return "g711_alaw"
+// 		case "pcm":
+// 			fallthrough
+// 		default:
+// 			return "pcm16"
+// 		}
+// 	}
 
-	// Optional speed clamp 0.25 - 1.5
-	var speedVal *float64
-	if req.Speed != nil {
-		s := *req.Speed
-		if s < 0.25 {
-			s = 0.25
-		}
-		if s > 1.5 {
-			s = 1.5
-		}
-		speedVal = &s
-	}
+// 	// Optional speed clamp 0.25 - 1.5
+// 	var speedVal *float64
+// 	if req.Speed != nil {
+// 		s := *req.Speed
+// 		if s < 0.25 {
+// 			s = 0.25
+// 		}
+// 		if s > 1.5 {
+// 			s = 1.5
+// 		}
+// 		speedVal = &s
+// 	}
 
-	// Get OpenAI API key from environment
-	apiKey := utils.GetEnv("OPENAI_API_KEY", "")
-	if apiKey == "" {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "OpenAI API key not configured"})
-		return
-	}
-	apiURL := "https://api.openai.com/v1/realtime/sessions"
+// 	// Get OpenAI API key from environment
+// 	apiKey := utils.GetEnv("OPENAI_API_KEY", "")
+// 	if apiKey == "" {
+// 		c.JSON(http.StatusInternalServerError, gin.H{"error": "OpenAI API key not configured"})
+// 		return
+// 	}
+// 	apiURL := "https://api.openai.com/v1/realtime/sessions"
 
-	// Build model/voice from request with sensible defaults
-	model := strings.TrimSpace(req.Model)
-	if model == "" {
-		// model = string(realtime.RealtimeSessionCreateRequestModelGPT4oRealtimePreview2024_12_17)
-		model = string(realtime.RealtimeSessionCreateRequestModelGPTRealtime)
-	}
-	voice := strings.TrimSpace(req.Voice)
-	if voice == "" {
-		voice = string(realtime.RealtimeAudioConfigOutputVoiceAlloy)
-	}
+// 	// Build model/voice from request with sensible defaults
+// 	model := strings.TrimSpace(req.Model)
+// 	if model == "" {
+// 		// model = string(realtime.RealtimeSessionCreateRequestModelGPT4oRealtimePreview2024_12_17)
+// 		model = string(realtime.RealtimeSessionCreateRequestModelGPTRealtime)
+// 	}
+// 	voice := strings.TrimSpace(req.Voice)
+// 	if voice == "" {
+// 		voice = string(realtime.RealtimeAudioConfigOutputVoiceAlloy)
+// 	}
 
-	payload := map[string]interface{}{
-		"model": model,
-		"voice": voice,
-		"turn_detection": map[string]interface{}{
-			"type":               vadType,
-			"create_response":    false,
-			"interrupt_response": false,
-		},
-		"input_audio_transcription": map[string]interface{}{
-			"model": "whisper-1",
-		},
-	}
-	if mergedInstructions != "" {
-		payload["instructions"] = mergedInstructions
-	}
-	if f := strings.TrimSpace(req.InputFormat); f != "" {
-		payload["input_audio_format"] = mapFormat(f)
-	}
-	if f := strings.TrimSpace(req.OutputFormat); f != "" {
-		payload["output_audio_format"] = mapFormat(f)
-	}
-	if speedVal != nil {
-		payload["speed"] = *speedVal
-	}
+// 	payload := map[string]interface{}{
+// 		"model": model,
+// 		"voice": voice,
+// 		"turn_detection": map[string]interface{}{
+// 			"type":               vadType,
+// 			"create_response":    false,
+// 			"interrupt_response": false,
+// 		},
+// 		"input_audio_transcription": map[string]interface{}{
+// 			"model": "whisper-1",
+// 		},
+// 	}
+// 	if mergedInstructions != "" {
+// 		payload["instructions"] = mergedInstructions
+// 	}
+// 	if f := strings.TrimSpace(req.InputFormat); f != "" {
+// 		payload["input_audio_format"] = mapFormat(f)
+// 	}
+// 	if f := strings.TrimSpace(req.OutputFormat); f != "" {
+// 		payload["output_audio_format"] = mapFormat(f)
+// 	}
+// 	if speedVal != nil {
+// 		payload["speed"] = *speedVal
+// 	}
 
-	jsonData, err := json.Marshal(payload)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to marshal payload"})
-		return
-	}
+// 	jsonData, err := json.Marshal(payload)
+// 	if err != nil {
+// 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to marshal payload"})
+// 		return
+// 	}
 
-	httpReq, err := http.NewRequest("POST", apiURL, strings.NewReader(string(jsonData)))
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create request"})
-		return
-	}
+// 	httpReq, err := http.NewRequest("POST", apiURL, strings.NewReader(string(jsonData)))
+// 	if err != nil {
+// 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create request"})
+// 		return
+// 	}
 
-	httpReq.Header.Set("Authorization", "Bearer "+apiKey)
-	httpReq.Header.Set("Content-Type", "application/json")
+// 	httpReq.Header.Set("Authorization", "Bearer "+apiKey)
+// 	httpReq.Header.Set("Content-Type", "application/json")
 
-	client := &http.Client{Timeout: 15 * time.Second}
-	resp, err := client.Do(httpReq)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to call OpenAI"})
-		return
-	}
-	defer resp.Body.Close()
+// 	client := &http.Client{Timeout: 15 * time.Second}
+// 	resp, err := client.Do(httpReq)
+// 	if err != nil {
+// 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to call OpenAI"})
+// 		return
+// 	}
+// 	defer resp.Body.Close()
 
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to read response body"})
-		return
-	}
+// 	body, err := io.ReadAll(resp.Body)
+// 	if err != nil {
+// 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to read response body"})
+// 		return
+// 	}
 
-	if resp.StatusCode != http.StatusOK {
-		log.Println("OpenAI error:", string(body))
-		c.JSON(http.StatusInternalServerError, gin.H{"error": string(body)})
-		return
-	}
+// 	if resp.StatusCode != http.StatusOK {
+// 		log.Println("OpenAI error:", string(body))
+// 		c.JSON(http.StatusInternalServerError, gin.H{"error": string(body)})
+// 		return
+// 	}
 
-	var respObj map[string]interface{}
-	if err := json.Unmarshal(body, &respObj); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to parse response JSON"})
-		return
-	}
+// 	var respObj map[string]interface{}
+// 	if err := json.Unmarshal(body, &respObj); err != nil {
+// 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to parse response JSON"})
+// 		return
+// 	}
 
-	c.JSON(http.StatusOK, respObj)
+// 	c.JSON(http.StatusOK, respObj)
 
-}
+// }

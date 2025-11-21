@@ -31,7 +31,8 @@ const SearchYouTubeContentJSONSchema string = `{
   "additionalProperties": false
 }`
 
-type searchYouTubeContentParams struct {
+// SearchYouTubeContentParams represents the parameters for the SearchYouTubeContent tool
+type SearchYouTubeContentParams struct {
 	Query string `json:"query"`
 }
 
@@ -73,7 +74,7 @@ func generateQueryEmbedding(text string) ([]float32, error) {
 }
 
 // SearchYouTubeContent searches for YouTube content using vector similarity search
-func SearchYouTubeContent(ctx context.Context, args *searchYouTubeContentParams) (interface{}, error) {
+func SearchYouTubeContent(ctx context.Context, args *SearchYouTubeContentParams) (interface{}, error) {
 	log.Println("SearchYouTubeContent called with args:", args)
 	if args == nil {
 		return nil, errors.New("missing arguments")

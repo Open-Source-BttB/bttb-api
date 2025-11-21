@@ -3,6 +3,8 @@ package routes
 import (
 	"bttb/jobs"
 	"bttb/models"
+	"bttb/tools"
+	"context"
 	"encoding/csv"
 	"fmt"
 	"io"
@@ -477,4 +479,36 @@ func extractYouTubeID(urlOrID string) string {
 
 	// If no pattern matches, return empty string
 	return ""
+}
+
+// searchYouTubeContent handles search requests for YouTube content using vector similarity
+// POST /youtube/content/search
+func searchYouTubeContent(c *gin.Context) {
+	var req struct {
+		Query string `json:"query" binding:"required"`
+	}
+
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request body. 'query' field is required"})
+		return
+	}
+
+	if strings.TrimSpace(req.Query) == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Query cannot be empty"})
+		return
+	}
+
+	// Call the SearchYouTubeContent tool function directly
+	ctx := context.Background()
+	params := &tools.SearchYouTubeContentParams{
+		Query: req.Query,
+	}
+	result, err := tools.SearchYouTubeContent(ctx, params)
+
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("Search failed: %v", err)})
+		return
+	}
+
+	c.JSON(http.StatusOK, result)
 }

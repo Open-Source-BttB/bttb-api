@@ -106,6 +106,7 @@ func RegisterRoutes(server *gin.Engine) {
 
 	// YouTube content CSV upload
 	authenticated.POST("/youtube/content/upload-csv", uploadYouTubeContentCSV)
+	authenticated.POST("/youtube/content/search", searchYouTubeContent)
 
 	// audio transcription (SSE emulated streaming)
 	authenticated.POST("/audio/transcriptions/stream", streamAudioTranscription)
