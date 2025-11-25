@@ -10,7 +10,7 @@ import (
 )
 
 func seedSurveys(tx *sql.Tx) error {
-	surveyName := "Tell us about yourself"
+	surveyName := "Your Spiritual Survey"
 	surveyAlias := "spiritual-checkup"
 	surveyDesc := "This helps us personalize your spiritual journey"
 

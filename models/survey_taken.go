@@ -202,3 +202,42 @@ func ListUserSurveyTakes(userID string, surveyID string) ([]SurveyTaken, error) 
 	}
 	return items, nil
 }
+
+// GetLatestSurveyTakenForUser gets the latest survey taken for a user and survey (completed or not)
+// If none exists, creates a new one
+func GetLatestSurveyTakenForUser(userID string, surveyID string) (*SurveyTaken, error) {
+	row := db.DB.QueryRow(`
+		SELECT id, user_id, survey_id, started_at, completed_at, last_answered_question_id, created_at, updated_at
+		FROM survey_taken
+		WHERE user_id = $1 AND survey_id = $2
+		ORDER BY started_at DESC
+		LIMIT 1
+	`, userID, surveyID)
+	var t SurveyTaken
+	var completed sql.NullTime
+	var lastQ sql.NullInt32
+	if err := row.Scan(&t.ID, &t.UserID, &t.SurveyID, &t.StartedAt, &completed, &lastQ, &t.CreatedAt, &t.UpdatedAt); err == nil {
+		if completed.Valid {
+			v := completed.Time
+			t.CompletedAt = &v
+		}
+		if lastQ.Valid {
+			v := int(lastQ.Int32)
+			t.LastAnsweredQuestionID = &v
+		}
+		return &t, nil
+	}
+
+	// If no existing take found, create a new one
+	row = db.DB.QueryRow(`
+		INSERT INTO survey_taken (user_id, survey_id)
+		VALUES ($1, $2)
+		RETURNING id, started_at, created_at, updated_at
+	`, userID, surveyID)
+	if err := row.Scan(&t.ID, &t.StartedAt, &t.CreatedAt, &t.UpdatedAt); err != nil {
+		return nil, err
+	}
+	t.UserID = userID
+	t.SurveyID = surveyID
+	return &t, nil
+}

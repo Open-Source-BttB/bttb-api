@@ -1,5 +1,5 @@
 ### Get survey full
-GET {{host}}/surveys/25710695-1603-4a49-8042-eec725d720b6/full
+GET {{host}}/surveys/spiritual-checkup/full?is_alias=true
 
 ###
 POST {{host}}/surveys/start
@@ -8,3 +8,7 @@ Content-Type: application/json
 {
 	"survey_id": "25710695-1603-4a49-8042-eec725d720b6"
 }
+
+###
+GET {{host}}/surveys/spiritual-checkup/with-answers?is_alias=true
+Content-Type: application/json

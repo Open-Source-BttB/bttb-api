@@ -459,3 +459,162 @@ func getSurveyFull(c *gin.Context) {
 
 	c.JSON(http.StatusOK, result)
 }
+
+// getSurveyWithUserAnswers returns a survey with questions, options, and the user's answers
+// GET /surveys/:id/with-answers
+func getSurveyWithUserAnswers(c *gin.Context) {
+	userIDValue, exists := c.Get("user_id")
+	if !exists {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "User ID not found in context"})
+		return
+	}
+	userID, ok := userIDValue.(string)
+	if !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "User ID is not a string"})
+		return
+	}
+
+	surveyID := c.Param("id")
+	if c.Query("is_alias") == "true" {
+		resolved, err := models.ResolveAlias("survey", surveyID)
+		if err == sql.ErrNoRows {
+			c.JSON(http.StatusNotFound, gin.H{"error": "Survey alias not found"})
+			return
+		} else if err != nil {
+			c.AbortWithError(http.StatusInternalServerError, err)
+			return
+		}
+		surveyID = resolved
+	}
+
+	// Get survey
+	s, err := models.GetSurveyByID(surveyID)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Survey not found"})
+		return
+	}
+
+	// Get or create latest survey taken for this user
+	surveyTaken, err := models.GetLatestSurveyTakenForUser(userID, surveyID)
+	if err != nil {
+		c.AbortWithError(http.StatusInternalServerError, err)
+		return
+	}
+
+	// Get all questions
+	questions, err := models.ListSurveyQuestions(surveyID)
+	if err != nil {
+		c.AbortWithError(http.StatusInternalServerError, err)
+		return
+	}
+
+	// Get all answers for this survey taken
+	answers, err := models.ListSurveyTakenAnswers(surveyTaken.ID)
+	if err != nil {
+		c.AbortWithError(http.StatusInternalServerError, err)
+		return
+	}
+
+	// Create a map of question ID to answer for quick lookup
+	answerMap := make(map[int]*models.SurveyTakenAnswer)
+	for i := range answers {
+		answerMap[answers[i].SurveyQuestionID] = &answers[i]
+	}
+
+	type optionDTO struct {
+		ID         int    `json:"id"`
+		Option     string `json:"option"`
+		OrderIndex int    `json:"order_index"`
+		Selected   bool   `json:"selected"`
+	}
+	type answerDTO struct {
+		OptionIDs  []int   `json:"option_ids,omitempty"`
+		AnswerText *string `json:"answer_text,omitempty"`
+	}
+	type questionDTO struct {
+		ID         int         `json:"id"`
+		SurveyID   string      `json:"survey_id"`
+		Question   string      `json:"question"`
+		OrderIndex int         `json:"order_index"`
+		Type       string      `json:"type"`
+		Required   bool        `json:"required"`
+		Options    []optionDTO `json:"options"`
+		Answer     *answerDTO  `json:"answer,omitempty"`
+	}
+	type surveyWithAnswersDTO struct {
+		Survey      models.Survey      `json:"survey"`
+		SurveyTaken models.SurveyTaken `json:"survey_taken"`
+		Questions   []questionDTO      `json:"questions"`
+	}
+
+	result := surveyWithAnswersDTO{
+		Survey:      *s,
+		SurveyTaken: *surveyTaken,
+		Questions:   []questionDTO{},
+	}
+
+	for _, q := range questions {
+		// Get options for this question
+		opts, err := models.ListSurveyQuestionOptions(q.ID)
+		if err != nil {
+			c.AbortWithError(http.StatusInternalServerError, err)
+			return
+		}
+
+		// Get answer for this question
+		answer := answerMap[q.ID]
+		var answerData *answerDTO
+		var selectedOptionIDs []int
+
+		if answer != nil {
+			// Determine selected option IDs
+			if len(answer.SurveyQuestionOptionID) > 0 {
+				// Options selected (single or multiple)
+				selectedOptionIDs = answer.SurveyQuestionOptionID
+			} else if answer.AnswerText != nil {
+				// It's a text answer
+				answerData = &answerDTO{AnswerText: answer.AnswerText}
+			}
+
+			// If we have option IDs but no answerData yet, create one
+			if answerData == nil && len(selectedOptionIDs) > 0 {
+				answerData = &answerDTO{OptionIDs: selectedOptionIDs}
+			}
+		}
+
+		// Build options with selected flag
+		optionDTOs := []optionDTO{}
+		for _, o := range opts {
+			selected := false
+			if len(selectedOptionIDs) > 0 {
+				for _, id := range selectedOptionIDs {
+					if id == o.ID {
+						selected = true
+						break
+					}
+				}
+			}
+			optionDTOs = append(optionDTOs, optionDTO{
+				ID:         o.ID,
+				Option:     o.Option,
+				OrderIndex: o.OrderIndex,
+				Selected:   selected,
+			})
+		}
+
+		questionDTO := questionDTO{
+			ID:         q.ID,
+			SurveyID:   q.SurveyID,
+			Question:   q.Question,
+			OrderIndex: q.OrderIndex,
+			Type:       q.Type,
+			Required:   q.Required,
+			Options:    optionDTOs,
+			Answer:     answerData,
+		}
+
+		result.Questions = append(result.Questions, questionDTO)
+	}
+
+	c.JSON(http.StatusOK, result)
+}

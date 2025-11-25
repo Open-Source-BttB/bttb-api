@@ -69,12 +69,11 @@ func RegisterRoutes(server *gin.Engine) {
 	authenticated.PUT("/user/preferences/:key", upsertUserPreference)
 	authenticated.DELETE("/user/preferences/:key", deleteUserPreference)
 
-	// surveys
+	// surveys admin routes
 	authenticated.GET("/surveys", listSurveys)
 	authenticated.POST("/surveys", createSurvey)
 	authenticated.PATCH("/surveys/:id", updateSurvey)
 	authenticated.DELETE("/surveys/:id", deleteSurvey)
-	authenticated.GET("/surveys/:id/full", getSurveyFull)
 
 	authenticated.GET("/surveys/:id/questions", listSurveyQuestions)
 	authenticated.POST("/surveys/:id/questions", createSurveyQuestion)
@@ -86,8 +85,11 @@ func RegisterRoutes(server *gin.Engine) {
 	authenticated.PATCH("/surveys/:id/questions/:question_id/options/:option_id", updateSurveyQuestionOption)
 	authenticated.DELETE("/surveys/:id/questions/:question_id/options/:option_id", deleteSurveyQuestionOption)
 
+	// surveys user routes
 	authenticated.POST("/surveys/start", startSurvey)
 	authenticated.POST("/surveys/answer", upsertAnswer)
+	authenticated.GET("/surveys/:id/full", getSurveyFull)
+	authenticated.GET("/surveys/:id/with-answers", getSurveyWithUserAnswers)
 	authenticated.GET("/surveys/taken/:survey_taken_id/progress", getSurveyProgress)
 	authenticated.POST("/surveys/taken/:survey_taken_id/complete", completeSurvey)
 

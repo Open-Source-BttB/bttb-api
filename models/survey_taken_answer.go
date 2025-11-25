@@ -4,15 +4,16 @@ import (
 	"bttb/db"
 	"database/sql"
 	"errors"
-	"fmt"
 	"time"
+
+	"github.com/lib/pq"
 )
 
 type SurveyTakenAnswer struct {
 	ID                     int       `json:"id"`
 	SurveyTakenID          string    `json:"survey_taken_id"`
 	SurveyQuestionID       int       `json:"survey_question_id"`
-	SurveyQuestionOptionID *int      `json:"survey_question_option_id,omitempty"`
+	SurveyQuestionOptionID []int     `json:"survey_question_option_id,omitempty"`
 	AnswerText             *string   `json:"answer_text,omitempty"`
 	AnsweredAt             time.Time `json:"answered_at"`
 	CreatedAt              time.Time `json:"created_at"`
@@ -36,22 +37,16 @@ func UpsertSurveyTakenAnswer(takeID string, questionID int, optionIDs []int, ans
 		return nil, err
 	}
 
-	var optionParam sql.NullInt32
+	var optionParam interface{}
 	var answerParam sql.NullString
-	if len(optionIDs) == 1 {
-		optionParam = sql.NullInt32{Int32: int32(optionIDs[0]), Valid: true}
+
+	if len(optionIDs) > 0 {
+		// Use pq.Array for INT[] column
+		optionParam = pq.Array(optionIDs)
 		answerParam = sql.NullString{Valid: false}
-	} else if len(optionIDs) > 1 {
-		s := "["
-		for i, id := range optionIDs {
-			if i > 0 {
-				s += ","
-			}
-			s += fmt.Sprintf("%d", id)
-		}
-		s += "]"
-		answerParam = sql.NullString{String: s, Valid: true}
 	} else if answerText != nil && *answerText != "" {
+		// NULL for option array when storing text answer
+		optionParam = nil
 		answerParam = sql.NullString{String: *answerText, Valid: true}
 	} else {
 		return nil, errors.New("provide option_ids or answer_text")
@@ -70,6 +65,7 @@ func UpsertSurveyTakenAnswer(takeID string, questionID int, optionIDs []int, ans
 	var a SurveyTakenAnswer
 	a.SurveyTakenID = takeID
 	a.SurveyQuestionID = questionID
+	a.SurveyQuestionOptionID = optionIDs
 	if answerText != nil {
 		a.AnswerText = answerText
 	}
@@ -83,4 +79,42 @@ func UpsertSurveyTakenAnswer(takeID string, questionID int, optionIDs []int, ans
 // Deprecated: UpsertSurveyTakenAnswerMulti is kept temporarily for compatibility. Use UpsertSurveyTakenAnswer.
 func UpsertSurveyTakenAnswerMulti(takeID string, questionID int, optionIDs []int) (*SurveyTakenAnswer, error) {
 	return UpsertSurveyTakenAnswer(takeID, questionID, optionIDs, nil)
+}
+
+// ListSurveyTakenAnswers gets all answers for a survey taken
+func ListSurveyTakenAnswers(surveyTakenID string) ([]SurveyTakenAnswer, error) {
+	rows, err := db.DB.Query(`
+		SELECT id, survey_taken_id, survey_question_id, survey_question_option_id, answer_text, answered_at, created_at, updated_at
+		FROM survey_taken_answers
+		WHERE survey_taken_id = $1
+		ORDER BY survey_question_id ASC
+	`, surveyTakenID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	answers := []SurveyTakenAnswer{}
+	for rows.Next() {
+		var a SurveyTakenAnswer
+		var optionIDs pq.Int32Array
+		var answerText sql.NullString
+		if err := rows.Scan(&a.ID, &a.SurveyTakenID, &a.SurveyQuestionID, &optionIDs, &answerText, &a.AnsweredAt, &a.CreatedAt, &a.UpdatedAt); err != nil {
+			return nil, err
+		}
+		// Convert pq.Int32Array to []int
+		if len(optionIDs) > 0 {
+			a.SurveyQuestionOptionID = make([]int, len(optionIDs))
+			for i, v := range optionIDs {
+				a.SurveyQuestionOptionID[i] = int(v)
+			}
+		} else {
+			a.SurveyQuestionOptionID = []int{}
+		}
+		if answerText.Valid {
+			a.AnswerText = &answerText.String
+		}
+		answers = append(answers, a)
+	}
+	return answers, nil
 }
