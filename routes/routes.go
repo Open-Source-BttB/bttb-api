@@ -145,4 +145,32 @@ func RegisterRoutes(server *gin.Engine) {
 func InitBackgroundServices() {
 	// Start the background job processor
 	go jobs.ProcessJobs()
+
+	// Initialize and start the cron scheduler
+	jobs.InitScheduler()
+	scheduler := jobs.GetScheduler()
+
+	// Register scheduled jobs
+	if err := jobs.ScheduleDailyUserEmail(scheduler); err != nil {
+		panic("Failed to schedule daily user email job: " + err.Error())
+	}
+
+	// if err := jobs.ScheduleAdminDigestEmail(scheduler); err != nil {
+	// 	panic("Failed to schedule admin digest email job: " + err.Error())
+	// }
+
+	// if err := jobs.ScheduleAdminDigestCSVEmailTest(scheduler); err != nil {
+	// 	panic("Failed to schedule admin digest CSV email job: " + err.Error())
+	// }
+
+	// if err := jobs.ScheduleDailyUserEmailTest(scheduler); err != nil {
+	// 	panic("Failed to schedule daily user email test job: " + err.Error())
+	// }
+
+	// if err := jobs.ScheduleAdminDigestEmailTest(scheduler); err != nil {
+	// 	panic("Failed to schedule admin digest email test job: " + err.Error())
+	// }
+
+	// Start the scheduler
+	scheduler.Start()
 }

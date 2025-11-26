@@ -115,7 +115,7 @@ func GetUserById(id string) (*User, error) {
 // @return An error if the last login is not updated
 func UpdateLastLogin(userID string) error {
 	query := `
-		UPDATE users 
+		UPDATE users
 		SET last_login = NOW()
 		WHERE id = $1
 	`
@@ -129,4 +129,37 @@ func UpdateLastLogin(userID string) error {
 		return err
 	}
 	return nil
+}
+
+// ListAllUsers gets all users from the database
+// @return A slice of all users
+// @return An error if the users cannot be retrieved
+func ListAllUsers() ([]User, error) {
+	query := `
+		SELECT
+			id, email, first_name, last_name, age, sex, created_at, updated_at, last_login
+		FROM users
+		ORDER BY created_at DESC
+	`
+	rows, err := db.DB.Query(query)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var users []User
+	for rows.Next() {
+		var user User
+		err := rows.Scan(&user.ID, &user.Email, &user.FirstName, &user.LastName, &user.Age, &user.Sex, &user.CreatedAt, &user.UpdatedAt, &user.LastLogin)
+		if err != nil {
+			return nil, err
+		}
+		users = append(users, user)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	return users, nil
 }

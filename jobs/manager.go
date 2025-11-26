@@ -64,3 +64,20 @@ func SendEmailJobWithTemplate(to, subject, textContent, htmlContent string) {
 		log.Printf("Job queue is full, dropping email job for: %s", to)
 	}
 }
+
+// SendEmailJobWithAttachment sends an email job with attachments
+func SendEmailJobWithAttachment(to, subject, textContent, htmlContent string, attachments []EmailAttachment) {
+	job := EmailJob{
+		To:          to,
+		Subject:     subject,
+		TextContent: textContent,
+		HTMLContent: htmlContent,
+		Attachments: attachments,
+	}
+	select {
+	case JobQueue <- job:
+		// Job queued successfully
+	default:
+		log.Printf("Job queue is full, dropping email job for: %s", to)
+	}
+}
