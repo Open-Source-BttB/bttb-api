@@ -17,6 +17,7 @@ type userResponse struct {
 	LastName    string               `json:"last_name"`
 	Age         *int                 `json:"age,omitempty"`
 	Sex         *string              `json:"sex,omitempty"`
+	Role        *string              `json:"role,omitempty"`
 	CreatedAt   time.Time            `json:"created_at"`
 	UpdatedAt   time.Time            `json:"updated_at"`
 	LastLogin   *time.Time           `json:"last_login,omitempty"`
@@ -48,6 +49,17 @@ func getAuthenticatedUser(c *gin.Context) {
 		return
 	}
 
+	// Get user role if assigned
+	var role *string
+	userRole, roleErr := models.GetUserRole(userID)
+	// log useRole
+	fmt.Printf("User role for userID %s: %+v (error: %v)\n", userID, userRole, roleErr)
+
+	if roleErr == nil {
+		roleStr := string(userRole.Role)
+		role = &roleStr
+	} // If roleErr is ErrNoRole or other error, role remains nil
+
 	// Build response with preferences as key-value array
 	resp := userResponse{
 		ID:        user.ID,
@@ -56,6 +68,7 @@ func getAuthenticatedUser(c *gin.Context) {
 		LastName:  user.LastName,
 		Age:       user.Age,
 		Sex:       user.Sex,
+		Role:      role,
 		CreatedAt: user.CreatedAt,
 		UpdatedAt: user.UpdatedAt,
 		LastLogin: user.LastLogin,
@@ -94,7 +107,29 @@ func getUserByID(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, user)
+	// Get user role if assigned
+	var role *string
+	userRole, roleErr := models.GetUserRole(user.ID)
+	if roleErr == nil {
+		roleStr := string(userRole.Role)
+		role = &roleStr
+	} // If roleErr is ErrNoRole or other error, role remains nil
+
+	// Build response with role
+	resp := userResponse{
+		ID:        user.ID,
+		Email:     user.Email,
+		FirstName: user.FirstName,
+		LastName:  user.LastName,
+		Age:       user.Age,
+		Sex:       user.Sex,
+		Role:      role,
+		CreatedAt: user.CreatedAt,
+		UpdatedAt: user.UpdatedAt,
+		LastLogin: user.LastLogin,
+	}
+
+	c.JSON(http.StatusOK, resp)
 }
 
 func updateAuthenticatedUser(c *gin.Context) {
