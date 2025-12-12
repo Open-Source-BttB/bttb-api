@@ -120,7 +120,7 @@ const loginHTMLTemplate = `<!DOCTYPE html>
                                         <table role="presentation" border="0" cellspacing="0" cellpadding="0" style="margin: 0 auto;">
                                             <tr>
                                                 <td style="text-align: center;">
-                                                    <a href="{{.LoginURL}}" style="background-color: #3498DB; color: #ffffff; display: inline-block; padding: 15px 30px; text-decoration: none; border-radius: 5px; font-weight: bold;">Sign In to {{.AppName}}</a>
+                                                    <a href="{{.LoginURL}}" style="background-color: #FF9901; color: #ffffff; display: inline-block; padding: 15px 30px; text-decoration: none; border-radius: 5px; font-weight: bold;">Sign In to {{.AppName}}</a>
                                                 </td>
                                             </tr>
                                         </table>
@@ -168,7 +168,7 @@ const dailyAuthHTMLTemplate = `<!DOCTYPE html>
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Daily Auth to {{.AppName}}</title>
+    <title>Start Your Spiritual Fitness Workout</title>
 </head>
 <body style="margin: 0; padding: 0; font-family: Arial, sans-serif; background-color: #f4f4f4;">
     <table role="presentation" width="100%" border="0" cellspacing="0" cellpadding="0" style="min-width: 100%;">
@@ -178,7 +178,7 @@ const dailyAuthHTMLTemplate = `<!DOCTYPE html>
                 <table role="presentation" width="100%" style="max-width: 600px; margin: 0 auto; background-color: #ffffff; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
                     <tr>
                         <td style="padding: 20px 0; text-align: center; background-color: #ffffff; border-top-left-radius: 8px; border-top-right-radius: 8px;">
-                            <h1 style="color: #2C3E50; margin: 0;">{{.AppName}}</h1>
+                            <h2 style="color: #000000; margin: 0;">Start Your Spiritual Fitness Workout</h2>
                         </td>
                     </tr>
                     <tr>
@@ -186,15 +186,15 @@ const dailyAuthHTMLTemplate = `<!DOCTYPE html>
                             <table role="presentation" width="100%" border="0" cellspacing="0" cellpadding="0">
                                 <tr>
                                     <td style="padding: 0 0 20px 0;">
-                                        <p style="margin: 0; font-size: 16px; line-height: 24px; color: #555555;">
-                                            Hello {{ .Name}},
+                                        <p style="margin: 0; font-size: 16px; line-height: 24px; color: #000000;">
+                                            Hi {{ .Name}},
                                         </p>
                                     </td>
                                 </tr>
                                 <tr>
                                     <td style="padding: 0 0 20px 0;">
-                                        <p style="margin: 0; font-size: 16px; line-height: 24px; color: #555555;">
-                                            Here is a daily reminder to log in to your {{.AppName}} account. Click the link below to securely sign in:
+                                        <p style="margin: 0; font-size: 16px; line-height: 24px; color: #000000;">
+                                            Click the button to start your Spiritual Fitness Workout! Be sure to stay tuned until the end where you will complete your daily routine by engaging with the BTTB Librarian for personalized coaching and daily activities.
                                         </p>
                                     </td>
                                 </tr>
@@ -203,7 +203,7 @@ const dailyAuthHTMLTemplate = `<!DOCTYPE html>
                                         <table role="presentation" border="0" cellspacing="0" cellpadding="0" style="margin: 0 auto;">
                                             <tr>
                                                 <td style="text-align: center;">
-                                                    <a href="{{.LoginURL}}" style="background-color: #3498DB; color: #ffffff; display: inline-block; padding: 15px 30px; text-decoration: none; border-radius: 5px; font-weight: bold;">SignIn to {{.AppName}}</a>
+                                                    <a href="{{.LoginURL}}" style="background-color: #FF9901; color: #ffffff; display: inline-block; padding: 15px 30px; text-decoration: none; border-radius: 5px; font-weight: bold;">Start Workout</a>
                                                 </td>
                                             </tr>
                                         </table>
@@ -211,8 +211,8 @@ const dailyAuthHTMLTemplate = `<!DOCTYPE html>
                                 </tr>
                                 <tr>
                                     <td style="padding: 0 0 20px 0;">
-                                        <p style="margin: 0; font-size: 14px; line-height: 24px; color: #555555;">
-                                            This login link will expire in {{.ExpirationTimeHours}} hours.
+                                        <p style="margin: 0; font-size: 14px; line-height: 24px; color: #000000;">
+                                            This login link will expire in {{.ExpirationTimeHours}} hours. Pease do not share, this sign-in is personal to you.
                                         </p>
                                     </td>
                                 </tr>
@@ -223,7 +223,6 @@ const dailyAuthHTMLTemplate = `<!DOCTYPE html>
                         <td style="padding: 20px; text-align: center; background-color: #f8f9fa; border-bottom-left-radius: 8px; border-bottom-right-radius: 8px;">
                             <p style="margin: 0; font-size: 12px; line-height: 20px; color: #999999;">
                                 &copy; {{.Year}} {{.AppName}}. All rights reserved.<br>
-                                This is an automated message, please do not reply to this email.
                             </p>
                         </td>
                     </tr>
@@ -234,13 +233,12 @@ const dailyAuthHTMLTemplate = `<!DOCTYPE html>
 </body>
 </html>`
 
-const dailyAuthTextTemplate = `Hello {{.Name}},
+const dailyAuthTextTemplate = `Hi {{.Name}},
 
-Here is a daily reminder to log in to your {{.AppName}} account. Click the link below to securely sign in:
+Click the button to start your Spiritual Fitness Workout! Be sure to stay tuned until the end where you will complete your daily routine by engaging with the BTTB Librarian for personalized coaching and daily activities.
 
 {{.LoginURL}}
 
-This login link will expire in {{.ExpirationTimeHours}} hours. 
+This login link will expire in {{.ExpirationTimeHours}} hours. Pease do not share, this sign-in is personal to you.
 
-© {{.Year}} {{.AppName}}. All rights reserved.
-This is an automated message, please do not reply to this email.`
+© {{.Year}} {{.AppName}}. All rights reserved.`

@@ -177,6 +177,10 @@ func InitBackgroundServices() {
 		panic("Failed to schedule daily user email job: " + err.Error())
 	}
 
+	// if err := jobs.ScheduleDailyUserEmailTest(scheduler); err != nil {
+	// 	panic("Failed to schedule daily user email test job: " + err.Error())
+	// }
+
 	// if err := jobs.ScheduleAdminDigestEmail(scheduler); err != nil {
 	// 	panic("Failed to schedule admin digest email job: " + err.Error())
 	// }
