@@ -65,8 +65,11 @@ func requestMagicLink(c *gin.Context) {
 		return
 	}
 
+	appName := utils.GetEnv("APP_NAME", "App")
+	subject := fmt.Sprintf("🎯🤖 Sign in to %s", appName)
+
 	// Send email in background (non-blocking) with both HTML and text content
-	jobs.SendEmailJobWithTemplate(emailHash.Email, "🎯🤖 Sign in to BTTB AI", textContent, htmlContent)
+	jobs.SendEmailJobWithTemplate(emailHash.Email, subject, textContent, htmlContent)
 
 	// Testing helper: optionally return the hash so API tests can complete the flow without email
 	if req.ReturnHash {

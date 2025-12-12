@@ -42,6 +42,9 @@ func RegisterRoutes(server *gin.Engine) {
 	authenticated := server.Group("/")
 	authenticated.Use(middlewares.Authenticate)
 
+	authenticatedWithRole := server.Group("/")
+	authenticatedWithRole.Use(middlewares.AuthenticateWithRole)
+
 	// User management
 	authenticated.GET("/user", getAuthenticatedUser)
 	authenticated.GET("/user/:id", getUserByID)
@@ -97,6 +100,7 @@ func RegisterRoutes(server *gin.Engine) {
 	authenticated.POST("/audio/transcriptions", transcribeAudio)
 	authenticated.POST("/audio/tts/stream", streamTTS)
 	authenticated.POST("/audio/realtime/session", createRealtimeSession)
+	authenticated.GET("/audio/transcription/ws", streamSpeechToTextWS) // Chirp 3 WebSocket streaming
 
 	authenticated.GET("/agents/:id/conversations", listFolderContent)
 	authenticated.GET("/agents/:id", getAgent)
@@ -107,12 +111,6 @@ func RegisterRoutes(server *gin.Engine) {
 
 	admin := authenticated.Group("/")
 	admin.Use(middlewares.RequireRole(models.RoleAdmin))
-
-	// Agent management
-	admin.GET("/agents", listAgents)
-	admin.POST("/agents", createAgent)
-	admin.PATCH("/agents/:id", updateAgent)
-	admin.DELETE("/agents/:id", deleteAgent)
 
 	// Survey administration
 	admin.GET("/surveys", listSurveys)
@@ -142,19 +140,25 @@ func RegisterRoutes(server *gin.Engine) {
 	// SUPER-ADMIN ROUTES (Super-admin, Developer only)
 	// ========================================
 
-	superAdmin := authenticated.Group("/")
-	superAdmin.Use(middlewares.RequireRole(models.RoleSuperAdmin))
+	// Agent management
+	authenticatedWithRole.GET("/agents", listAgents)
+	authenticatedWithRole.POST("/agents", createAgent)
+	authenticatedWithRole.PATCH("/agents/:id", updateAgent)
+	authenticatedWithRole.DELETE("/agents/:id", deleteAgent)
+
+	// superAdmin := authenticated.Group("/")
+	// superAdmin.Use(middlewares.RequireRole(models.RoleSuperAdmin))
 
 	// AI providers and models
-	superAdmin.GET("/ai/providers", listAIProviders)
-	superAdmin.GET("/ai/models", listAIModels)
-	superAdmin.GET("/ai/models/:id", getAIModelByID)
-	superAdmin.GET("/ai/models/by-model-id/:model_id", getAIModelByModelID)
-	superAdmin.POST("/ai/model-configs", createAIModelConfig)
-	superAdmin.PUT("/ai/model-configs/:id", updateAIModelConfig)
-	superAdmin.GET("/ai/model-configs/agent/:agent_id", getActiveAIModelConfigForAgent)
-	superAdmin.DELETE("/ai/model-configs/agent/:agent_id", deleteAgentActiveAIModelConfigs)
-	superAdmin.GET("/ai/model-configs/default", getPlatformDefaultModelConfig)
+	authenticatedWithRole.GET("/ai/providers", listAIProviders)
+	authenticatedWithRole.GET("/ai/models", listAIModels)
+	authenticatedWithRole.GET("/ai/models/:id", getAIModelByID)
+	authenticatedWithRole.GET("/ai/models/by-model-id/:model_id", getAIModelByModelID)
+	authenticatedWithRole.POST("/ai/model-configs", createAIModelConfig)
+	authenticatedWithRole.PUT("/ai/model-configs/:id", updateAIModelConfig)
+	authenticatedWithRole.GET("/ai/model-configs/agent/:agent_id", getActiveAIModelConfigForAgent)
+	authenticatedWithRole.DELETE("/ai/model-configs/agent/:agent_id", deleteAgentActiveAIModelConfigs)
+	authenticatedWithRole.GET("/ai/model-configs/default", getPlatformDefaultModelConfig)
 }
 
 // InitBackgroundServices initializes background services like job processing

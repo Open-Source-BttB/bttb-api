@@ -12,6 +12,7 @@ type Agent struct {
 	ID            string    `json:"id"`
 	CreatorID     *string   `json:"creator_id,omitempty"`
 	Name          string    `json:"name"`
+	Alias         *string   `json:"alias,omitempty"`
 	Description   *string   `json:"description,omitempty"`
 	Personality   *string   `json:"personality,omitempty"`
 	Intro         *string   `json:"intro,omitempty"`
@@ -62,10 +63,11 @@ func (a *Agent) Update() error {
 			description = $2,
 			personality = $3,
             intro = $4,
-            is_public = $5,
-            is_marketplace = $6,
+            is_stock = COALESCE($5, is_stock),
+            is_public = COALESCE($6, is_public),
+            is_marketplace = COALESCE($7, is_marketplace),
 			updated_at = NOW()
-        WHERE id = $7
+        WHERE id = $8
 		RETURNING updated_at
 	`
 
@@ -89,7 +91,12 @@ func (a *Agent) Update() error {
 		introParam = sql.NullString{String: *a.Intro, Valid: true}
 	}
 
-	row := db.DB.QueryRow(query, nameParam, descriptionParam, personalityParam, introParam, a.IsPublic, a.IsMarketplace, a.ID)
+	// Allow keeping existing flags when not provided; set Valid=true to update explicitly
+	isStockParam := sql.NullBool{Bool: a.IsStock, Valid: true}
+	isPublicParam := sql.NullBool{Bool: a.IsPublic, Valid: true}
+	isMarketplaceParam := sql.NullBool{Bool: a.IsMarketplace, Valid: true}
+
+	row := db.DB.QueryRow(query, nameParam, descriptionParam, personalityParam, introParam, isStockParam, isPublicParam, isMarketplaceParam, a.ID)
 	return row.Scan(&a.UpdatedAt)
 }
 
@@ -102,9 +109,17 @@ func (a *Agent) Delete() error {
 // GetAgentByID fetches an agent by id
 func GetAgentByID(id string) (*Agent, error) {
 	row := db.DB.QueryRow(`
-        SELECT id, creator_id, name, description, personality, intro, is_stock, is_public, is_marketplace, created_at, updated_at
-		FROM agents
-		WHERE id = $1
+        SELECT a.id, a.creator_id, a.name, a.description, a.personality, a.intro, a.is_stock, a.is_public, a.is_marketplace, a.created_at, a.updated_at, al.alias
+		FROM agents a
+		LEFT JOIN LATERAL (
+		    SELECT alias
+		    FROM aliases al
+		    WHERE al.entity_id = a.id::text AND al.type = 'agent'
+		    ORDER BY al.updated_at DESC
+		    LIMIT 1
+		) al ON true
+		WHERE a.id = $1
+		LIMIT 1
 	`, id)
 
 	var a Agent
@@ -112,7 +127,8 @@ func GetAgentByID(id string) (*Agent, error) {
 	var description sql.NullString
 	var personality sql.NullString
 	var intro sql.NullString
-	if err := row.Scan(&a.ID, &creator, &a.Name, &description, &personality, &intro, &a.IsStock, &a.IsPublic, &a.IsMarketplace, &a.CreatedAt, &a.UpdatedAt); err != nil {
+	var alias sql.NullString
+	if err := row.Scan(&a.ID, &creator, &a.Name, &description, &personality, &intro, &a.IsStock, &a.IsPublic, &a.IsMarketplace, &a.CreatedAt, &a.UpdatedAt, &alias); err != nil {
 		return nil, err
 	}
 	if creator.Valid {
@@ -130,6 +146,10 @@ func GetAgentByID(id string) (*Agent, error) {
 	if intro.Valid {
 		v := intro.String
 		a.Intro = &v
+	}
+	if alias.Valid {
+		v := alias.String
+		a.Alias = &v
 	}
 	return &a, nil
 }
@@ -184,7 +204,8 @@ func ListAgentsForUser(userID string, limit int) ([]Agent, error) {
 
 // ListAgentsFiltered lists agents filtered by inclusion flags. If all flags are false,
 // callers should prefer ListAgentsForUser.
-func ListAgentsFiltered(userID string, includeStock bool, includeMarketplace bool, includeMine bool, limit int) ([]Agent, error) {
+// includeUnassigned lets elevated roles pull agents with no creator_id.
+func ListAgentsFiltered(userID string, includeStock bool, includeMarketplace bool, includeMine bool, includeUnassigned bool, limit int) ([]Agent, error) {
 	if limit <= 0 {
 		limit = 50
 	}
@@ -193,16 +214,22 @@ func ListAgentsFiltered(userID string, includeStock bool, includeMarketplace boo
 	args := []any{}
 	paramIndex := 1
 
+	// If we're looking for stock or marketplace agents, we must require is_public = TRUE always for these
 	if includeStock {
-		conditions = append(conditions, "is_stock = TRUE")
+		conditions = append(conditions, "(is_stock = TRUE AND is_public = TRUE)")
 	}
 	if includeMarketplace {
-		conditions = append(conditions, "is_marketplace = TRUE")
+		conditions = append(conditions, "(is_marketplace = TRUE AND is_public = TRUE)")
 	}
+
 	if includeMine {
 		conditions = append(conditions, fmt.Sprintf("creator_id = $%d", paramIndex))
 		args = append(args, userID)
 		paramIndex++
+	}
+
+	if includeUnassigned {
+		conditions = append(conditions, "creator_id IS NULL")
 	}
 
 	whereClause := ""

@@ -1,6 +1,7 @@
 package routes
 
 import (
+	googlegenai "bttb/ai/clients/googlegenai"
 	"bttb/ai/clients/openai"
 	"bttb/ai/core"
 	"bttb/ai/core/agent"
@@ -15,8 +16,10 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"strings"
 
 	"github.com/gin-gonic/gin"
+	"github.com/go-logr/logr"
 	"github.com/go-logr/zapr"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
@@ -79,13 +82,6 @@ func turnResponse(c *gin.Context) {
 
 	log.Printf("Received request: %+v", req)
 
-	// Get OpenAI API key from environment
-	apiKey := utils.GetEnv("OPENAI_API_KEY", "")
-	if apiKey == "" {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "OpenAI API key not configured"})
-		return
-	}
-
 	ctx := c.Request.Context()
 
 	userIDValue, exists := c.Get("user_id")
@@ -114,7 +110,7 @@ func turnResponse(c *gin.Context) {
 	ctx = context.WithValue(ctx, "agent_id", conversation.AgentID)
 	ctx = context.WithValue(ctx, "conversation_id", conversation.ID)
 
-	// Create logger for OpenAI provider
+	// Create logger
 	config := zap.NewDevelopmentConfig()
 	config.EncoderConfig.EncodeLevel = zapcore.CapitalColorLevelEncoder
 	zLogger, err := config.Build()
@@ -125,17 +121,14 @@ func turnResponse(c *gin.Context) {
 	}
 	logger := zapr.NewLogger(zLogger)
 
-	// Create OpenAI provider
-	provider := openai.NewProvider(&openai.ProviderOpts{
-		Logger: &logger,
-		APIKey: apiKey,
-	})
-
+	// Resolve model and provider for this agent
 	modelParams, err := models.ResolveModelParamsForAgent(conversation.AgentID)
 	if err != nil {
 		log.Printf("Error resolving model parameters: %v", err)
-		// ignore error, use empty/default paramMap
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to resolve model configuration"})
+		return
 	}
+
 	var paramMap map[string]interface{}
 	if modelParams != nil && modelParams.Parameters != nil {
 		if err := json.Unmarshal(modelParams.Parameters, &paramMap); err != nil {
@@ -147,14 +140,12 @@ func turnResponse(c *gin.Context) {
 	fmt.Println("modelParams: ", modelParams)
 	fmt.Println("paramMap: ", paramMap)
 
-	// Set model
-	err = provider.UseModel(ctx, &core.Model{
-		ID: modelParams.ModelID,
-	})
-	// err = provider.UseModel(ctx, models.GPT4_1)
+	// Create provider based on resolved provider name
+	var provider core.Provider
+	provider, err = createProviderFromConfig(ctx, modelParams, &logger)
 	if err != nil {
-		log.Printf("Error setting model: %v", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to set model"})
+		log.Printf("Error creating provider: %v", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("Failed to create provider: %v", err)})
 		return
 	}
 
@@ -255,6 +246,48 @@ func turnResponse(c *gin.Context) {
 
 	// Signal completion
 	WriteSSE(c, "response.completed", gin.H{"ok": true})
+}
+
+// createProviderFromConfig creates the appropriate AI provider based on the resolved model configuration
+func createProviderFromConfig(ctx context.Context, modelParams *models.ResolvedAiModelConfig, logger *logr.Logger) (core.Provider, error) {
+	if modelParams == nil {
+		return nil, fmt.Errorf("model configuration is nil")
+	}
+
+	providerName := strings.ToLower(modelParams.ProviderName)
+
+	switch providerName {
+	case "openai":
+		apiKey := utils.GetEnv("OPENAI_API_KEY", "")
+		if apiKey == "" {
+			return nil, fmt.Errorf("OPENAI_API_KEY not configured")
+		}
+		provider := openai.NewProvider(&openai.ProviderOpts{
+			Logger: logger,
+			APIKey: apiKey,
+		})
+		if err := provider.UseModel(ctx, &core.Model{ID: modelParams.ModelID}); err != nil {
+			return nil, fmt.Errorf("failed to set OpenAI model: %w", err)
+		}
+		return provider, nil
+
+	case "google", "gemini", "googlegenai":
+		// Uses GEMINI_API_KEY environment variable
+		apiKey := utils.GetEnv("GEMINI_API_KEY", "")
+		if apiKey == "" {
+			return nil, fmt.Errorf("GEMINI_API_KEY not configured")
+		}
+		provider := googlegenai.NewProvider(&googlegenai.ProviderOpts{
+			Logger: logger,
+		})
+		if err := provider.UseModel(ctx, &core.Model{ID: modelParams.ModelID}); err != nil {
+			return nil, fmt.Errorf("failed to set Google model: %w", err)
+		}
+		return provider, nil
+
+	default:
+		return nil, fmt.Errorf("unsupported provider: %s", modelParams.ProviderName)
+	}
 }
 
 // implement a saveMessage to chat_messages table

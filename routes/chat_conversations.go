@@ -23,6 +23,18 @@ func getConversation(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Server error"})
 		return
 	}
+
+	// Attach agent details if available
+	agent, err := models.GetAgentByID(conv.AgentID)
+	log.Println("agent: ", agent, err)
+	if err != nil && err != sql.ErrNoRows {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Server error"})
+		return
+	}
+	if err == nil {
+		conv.Agent = agent
+	}
+
 	c.JSON(http.StatusOK, conv)
 }
 

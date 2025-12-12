@@ -1,9 +1,11 @@
 package middlewares
 
 import (
+	"bttb/models"
 	"bttb/utils"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"strings"
 
@@ -30,6 +32,32 @@ func Authenticate(c *gin.Context) {
 	}
 
 	c.Set("user_id", userId)
+	c.Next()
+}
+
+// AuthenticateWithRole authenticates the user and attaches their role to context.
+// It behaves like Authenticate but also loads user_role when available.
+func AuthenticateWithRole(c *gin.Context) {
+	var userId string
+	var cookieErr error
+	var httpStatus int
+
+	userId, httpStatus, cookieErr = authenticateWithCookie(c)
+	if cookieErr != nil {
+		fmt.Println("cookieErr", cookieErr)
+		c.AbortWithStatusJSON(httpStatus, gin.H{"error": "Unauthorized"})
+		return
+	}
+
+	c.Set("user_id", userId)
+
+	// Best-effort role lookup; failure should not block authenticated access.
+	if userRole, err := models.GetUserRole(userId); err == nil {
+		c.Set("user_role", userRole.Role)
+	} else if err != nil && err != models.ErrNoRole {
+		log.Printf("AuthenticateWithRole: failed to load user role for %s: %v", userId, err)
+	}
+
 	c.Next()
 }
 

@@ -47,7 +47,7 @@ func GetEmailConfig() EmailConfig {
 		Password:    utils.GetEnv("MAIL_PASSWORD", ""),
 		Encryption:  utils.GetEnv("MAIL_ENCRYPTION", "tls"),
 		FromAddress: utils.GetEnv("MAIL_FROM_ADDRESS", "noreply@localhost"),
-		FromName:    utils.GetEnv("MAIL_FROM_NAME", "BTTB.AI"),
+		FromName:    utils.GetEnv("MAIL_FROM_NAME", "App"),
 		Region:      region,
 	}
 

@@ -16,6 +16,7 @@ type ChatConversation struct {
 	Metadata  json.RawMessage `json:"metadata,omitempty"`
 	CreatedAt time.Time       `json:"created_at"`
 	UpdatedAt time.Time       `json:"updated_at"`
+	Agent     *Agent          `json:"agent,omitempty"`
 }
 
 // Save inserts a new chat_conversations row. If AgentID is empty, it fabricates

@@ -1,6 +1,7 @@
 package routes
 
 import (
+	"bttb/middlewares"
 	"bttb/models"
 	"database/sql"
 	"log"
@@ -25,13 +26,21 @@ func listAgents(c *gin.Context) {
 	includeStock := c.Query("is_stock") == "true"
 	includeMarketplace := c.Query("is_marketplace") == "true"
 	includeMine := c.Query("mine") == "true"
+	includeUnassigned := false
+
+	// Super-admin (and higher) can see unassigned agents when requesting "mine"
+	if includeMine {
+		if role, err := middlewares.GetUserRoleFromContext(c); err == nil && models.HasAccess(role, models.RoleSuperAdmin) {
+			includeUnassigned = true
+		}
+	}
 
 	var (
 		agents []models.Agent
 		err    error
 	)
 	if includeStock || includeMarketplace || includeMine {
-		agents, err = models.ListAgentsFiltered(userID, includeStock, includeMarketplace, includeMine, 50)
+		agents, err = models.ListAgentsFiltered(userID, includeStock, includeMarketplace, includeMine, includeUnassigned, 50)
 	} else {
 		agents, err = models.ListAgentsForUser(userID, 50)
 	}

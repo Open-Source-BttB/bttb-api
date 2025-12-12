@@ -3,7 +3,6 @@ package jobs
 import (
 	"fmt"
 	"log"
-	"os"
 	"time"
 
 	"bttb/models"
@@ -30,11 +29,13 @@ func (j DailyUserEmailJob) Execute() error {
 		return nil
 	}
 
-	appUrlApi := os.Getenv("APP_URL_API")
+	appUrlApi := utils.GetEnv("APP_URL_API", "")
 	if appUrlApi == "" {
 		log.Println("APP_URL_API environment variable not set, skipping daily user emails")
 		return nil
 	}
+
+	appName := utils.GetEnv("APP_NAME", "App")
 
 	emailsSent := 0
 	emailsFailed := 0
@@ -77,8 +78,9 @@ func (j DailyUserEmailJob) Execute() error {
 			continue
 		}
 
+		subject := fmt.Sprintf("🎯🤖 Daily Reminder: Sign in to %s", appName)
 		// Send email in background
-		SendEmailJobWithTemplate(user.Email, "🎯🤖 Daily Reminder: Sign in to BTTB AI", textContent, htmlContent)
+		SendEmailJobWithTemplate(user.Email, subject, textContent, htmlContent)
 		emailsSent++
 	}
 

@@ -7,6 +7,7 @@ import (
 
 	"bttb/db"
 	"bttb/templates"
+	"bttb/utils"
 )
 
 // AdminDigestEmailJob sends daily digest emails to admins about new users
@@ -47,11 +48,13 @@ func (j AdminDigestEmailJob) Execute() error {
 	}
 
 	// Send email to all admin emails
+	appName := utils.GetEnv("APP_NAME", "App")
+	subject := fmt.Sprintf("📊 Daily User Digest - %s", appName)
 	emailsSent := 0
 	for _, adminEmail := range adminEmails {
 		SendEmailJobWithTemplate(
 			adminEmail,
-			"📊 Daily User Digest - BTTB AI",
+			subject,
 			textContent,
 			htmlContent,
 		)

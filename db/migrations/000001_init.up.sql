@@ -66,7 +66,7 @@ CREATE TABLE IF NOT EXISTS chat_conversations (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id UUID NOT NULL REFERENCES users(id) ON DELETE SET NULL,
     agent_id UUID NOT NULL REFERENCES agents(id) ON DELETE SET NULL,
-    folder_id UUID REFERENCES agents(id) ON DELETE SET NULL,
+    folder_id UUID REFERENCES chat_folders(id) ON DELETE SET NULL,
     name TEXT,
     created_at TIMESTAMP DEFAULT now(),
     updated_at TIMESTAMP DEFAULT now()
