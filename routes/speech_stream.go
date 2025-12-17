@@ -62,7 +62,15 @@ func streamSpeechToTextWS(c *gin.Context) {
 		return
 	}
 	defer func() {
-		log.Printf("[WS] Closing WebSocket connection")
+		// We explicitly close the WebSocket connection with a normal closure (code 1000)
+		// Before closing, we send a close frame to the client with Normal Closure code.
+		// This informs the browser that the server is closing the connection normally,
+		// which prevents WebSocket error code 1006 ("Abnormal Closure") on the client.
+		// Error 1006 usually occurs if the connection is closed without a close frame,
+		// so we use WriteControl to make sure the client receives a graceful close message.
+		log.Printf("[WS] Closing WebSocket connection with normal closure")
+		closeMsg := websocket.FormatCloseMessage(websocket.CloseNormalClosure, "")
+		conn.WriteControl(websocket.CloseMessage, closeMsg, time.Now().Add(time.Second))
 		conn.Close()
 	}()
 
