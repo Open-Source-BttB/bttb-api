@@ -19,6 +19,8 @@ const (
 	DefaultLanguage = "en-US"
 	// DefaultRegion is the default region for the Speech API
 	DefaultRegion = "us"
+	// MaxAudioChunkSize is the maximum size of audio chunks that Google accepts (25.6 KB)
+	MaxAudioChunkSize = 25600
 )
 
 // TranscriptResult represents a transcription result from the streaming API
@@ -283,18 +285,47 @@ func (rs *ReconnectingSession) processAudioChunk(stream speechpb.Speech_Streamin
 		log.Printf("[SPEECH] runSingleStream: sent %d audio chunks so far", *audioChunkCount)
 	}
 
-	req := &speechpb.StreamingRecognizeRequest{
-		StreamingRequest: &speechpb.StreamingRecognizeRequest_Audio{
-			Audio: audio,
-		},
-	}
-	if err := stream.Send(req); err != nil {
-		if err != io.EOF {
-			log.Printf("[SPEECH] runSingleStream: failed to send audio chunk #%d: %v", *audioChunkCount, err)
-		} else {
-			log.Printf("[SPEECH] runSingleStream: stream closed (EOF) while sending audio")
+	// Split large chunks to comply with Google's 25.6KB limit
+	// This is especially important for iPhone Safari which generates larger chunks
+	if len(audio) <= MaxAudioChunkSize {
+		// Small enough, send as-is
+		req := &speechpb.StreamingRecognizeRequest{
+			StreamingRequest: &speechpb.StreamingRecognizeRequest_Audio{
+				Audio: audio,
+			},
 		}
-		return err
+		if err := stream.Send(req); err != nil {
+			if err != io.EOF {
+				log.Printf("[SPEECH] runSingleStream: failed to send audio chunk #%d: %v", *audioChunkCount, err)
+			} else {
+				log.Printf("[SPEECH] runSingleStream: stream closed (EOF) while sending audio")
+			}
+			return err
+		}
+	} else {
+		// Too large, split into smaller chunks
+		log.Printf("[SPEECH] runSingleStream: splitting oversized chunk (%d bytes) into smaller chunks", len(audio))
+		for offset := 0; offset < len(audio); offset += MaxAudioChunkSize {
+			end := offset + MaxAudioChunkSize
+			if end > len(audio) {
+				end = len(audio)
+			}
+			subChunk := audio[offset:end]
+
+			req := &speechpb.StreamingRecognizeRequest{
+				StreamingRequest: &speechpb.StreamingRecognizeRequest_Audio{
+					Audio: subChunk,
+				},
+			}
+			if err := stream.Send(req); err != nil {
+				if err != io.EOF {
+					log.Printf("[SPEECH] runSingleStream: failed to send audio sub-chunk #%d (offset %d): %v", *audioChunkCount, offset, err)
+				} else {
+					log.Printf("[SPEECH] runSingleStream: stream closed (EOF) while sending audio sub-chunk")
+				}
+				return err
+			}
+		}
 	}
 	return nil
 }
