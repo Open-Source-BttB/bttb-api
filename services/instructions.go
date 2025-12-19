@@ -24,7 +24,7 @@ func BuildConversationInstructions(userID string, conversation *models.ChatConve
 	// Append compiled knowledge if present; refresh asynchronously if stale
 	knowledgeTTL := utils.GetEnvAsInt("AGENT_KNOWLEDGE_TTL_DAYS", 1)
 	if ak, err := models.GetAgentKnowledge(conversation.AgentID, userID); err == nil && ak != nil {
-		systemPrompt = systemPrompt + "\n\n" + "Compiled knowledge:\n" + ak.CompiledHistory
+		systemPrompt = systemPrompt + "\n\n" + "This is what do you know about the user:\n" + ak.CompiledHistory
 		if !models.IsAgentKnowledgeFresh(ak, knowledgeTTL) {
 			jobs.EnqueueCompileAgentKnowledge(userID, conversation.AgentID)
 		}
@@ -43,7 +43,7 @@ func BuildConversationInstructions(userID string, conversation *models.ChatConve
 				}
 			}
 			if memoriesPrompt != "" {
-				systemPrompt = systemPrompt + "\n\n" + "User memories:\n" + memoriesPrompt
+				systemPrompt = systemPrompt + "\n\n" + "This is what do you know about the user:\n" + memoriesPrompt
 			}
 		}
 	}
@@ -59,7 +59,7 @@ func BuildConversationInstructions(userID string, conversation *models.ChatConve
 		if err := json.Unmarshal(conversation.Metadata, &meta); err == nil {
 			if len(meta.Workout.SelectedYouTubeIDs) > 0 {
 				if videos, err := models.ListWytVideosByYouTubeIDs(meta.Workout.SelectedYouTubeIDs); err == nil && len(videos) > 0 {
-					workoutPrompt := "\n\nRecently selected and viewed workout videos:\n"
+					workoutPrompt := "\n\nThe videos user recently viewed in the workout:\n"
 					for _, v := range videos {
 						workoutPrompt += "- [" + v.YtID + "] " + v.Title
 						if v.Description != "" {
