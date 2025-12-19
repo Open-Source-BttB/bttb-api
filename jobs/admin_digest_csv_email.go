@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"bytes"
+	"context"
 	"encoding/csv"
 	"fmt"
 	"log"
@@ -160,8 +161,10 @@ func getNewUsersLast24HoursCSV() ([]templates.AdminDigestUser, error) {
 func ScheduleAdminDigestCSVEmail(scheduler *Scheduler) error {
 	// Run daily at 9 AM UTC (second minute hour day month weekday)
 	return scheduler.AddJob("0 0 9 * * *", func() {
-		job := AdminDigestCSVEmailJob{}
-		if err := job.Execute(); err != nil {
+		if err := WithPgAdvisoryLock(context.Background(), LockAdminDigestCSV, func() error {
+			job := AdminDigestCSVEmailJob{}
+			return job.Execute()
+		}); err != nil {
 			log.Printf("Admin digest CSV email job failed: %v", err)
 		}
 	})
@@ -173,8 +176,10 @@ func ScheduleAdminDigestCSVEmailTest(scheduler *Scheduler) error {
 	runTime := time.Now().Add(1 * time.Minute)
 	cronExpr := fmt.Sprintf("0 %d %d %d %d *", runTime.Minute(), runTime.Hour(), runTime.Day(), int(runTime.Month()))
 	return scheduler.AddJob(cronExpr, func() {
-		job := AdminDigestCSVEmailJob{}
-		if err := job.Execute(); err != nil {
+		if err := WithPgAdvisoryLock(context.Background(), LockAdminDigestCSV, func() error {
+			job := AdminDigestCSVEmailJob{}
+			return job.Execute()
+		}); err != nil {
 			log.Printf("Admin digest CSV email job failed: %v", err)
 		}
 	})

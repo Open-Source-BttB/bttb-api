@@ -1,6 +1,7 @@
 package jobs
 
 import (
+	"context"
 	"fmt"
 	"log"
 	"time"
@@ -111,8 +112,10 @@ func getNewUsersLast24Hours() ([]templates.AdminDigestUser, error) {
 func ScheduleAdminDigestEmail(scheduler *Scheduler) error {
 	// Run daily at 9 AM UTC (second minute hour day month weekday)
 	return scheduler.AddJob("0 0 9 * * *", func() {
-		job := AdminDigestEmailJob{}
-		if err := job.Execute(); err != nil {
+		if err := WithPgAdvisoryLock(context.Background(), LockAdminDigestEmail, func() error {
+			job := AdminDigestEmailJob{}
+			return job.Execute()
+		}); err != nil {
 			log.Printf("Admin digest email job failed: %v", err)
 		}
 	})
@@ -123,8 +126,10 @@ func ScheduleAdminDigestEmailTest(scheduler *Scheduler) error {
 	runTime := time.Now().Add(1 * time.Minute)
 	cronExpr := fmt.Sprintf("0 %d %d %d %d *", runTime.Minute(), runTime.Hour(), runTime.Day(), int(runTime.Month()))
 	return scheduler.AddJob(cronExpr, func() {
-		job := AdminDigestEmailJob{}
-		if err := job.Execute(); err != nil {
+		if err := WithPgAdvisoryLock(context.Background(), LockAdminDigestEmail, func() error {
+			job := AdminDigestEmailJob{}
+			return job.Execute()
+		}); err != nil {
 			log.Printf("Admin digest email job failed: %v", err)
 		}
 	})

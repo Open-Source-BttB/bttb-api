@@ -1,6 +1,7 @@
 package jobs
 
 import (
+	"context"
 	"fmt"
 	"log"
 	"time"
@@ -90,8 +91,10 @@ func (j DailyUserEmailJob) Execute() error {
 func ScheduleDailyUserEmail(scheduler *Scheduler) error {
 	// Run daily at 9 AM UTC (second minute hour day month weekday)
 	return scheduler.AddJob("0 0 8 * * *", func() {
-		job := DailyUserEmailJob{}
-		if err := job.Execute(); err != nil {
+		if err := WithPgAdvisoryLock(context.Background(), LockDailyUserEmail, func() error {
+			job := DailyUserEmailJob{}
+			return job.Execute()
+		}); err != nil {
 			log.Printf("Daily user email job failed: %v", err)
 		}
 	})
@@ -102,8 +105,10 @@ func ScheduleDailyUserEmailTest(scheduler *Scheduler) error {
 	runTime := time.Now().Add(1 * time.Minute)
 	cronExpr := fmt.Sprintf("0 %d %d %d %d *", runTime.Minute(), runTime.Hour(), runTime.Day(), int(runTime.Month()))
 	return scheduler.AddJob(cronExpr, func() {
-		job := DailyUserEmailJob{}
-		if err := job.Execute(); err != nil {
+		if err := WithPgAdvisoryLock(context.Background(), LockDailyUserEmail, func() error {
+			job := DailyUserEmailJob{}
+			return job.Execute()
+		}); err != nil {
 			log.Printf("Daily user email job failed: %v", err)
 		}
 	})
