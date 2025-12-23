@@ -10,7 +10,7 @@ import (
 )
 
 const MemoryToolName string = "store_memory"
-const MemoryToolDescription string = "Store a memory. Use when the user says things like 'remember this', 'save this', or 'note that'. Choose memory_type='user' for global user facts; choose memory_type='conversation' for this conversation/session."
+const MemoryToolDescription string = "Store important information about the user for future reference. Use this tool BOTH when the user explicitly asks you to remember something (e.g., 'remember this', 'save this') AND proactively when the user shares important personal information, preferences, goals, health details, or any facts worth remembering. Choose memory_type='user' for global facts that persist everywhere; choose memory_type='conversation' for session-specific context."
 
 // MemoryJSONSchema defines arguments the LLM should provide when calling this tool.
 // Intentionally keeps schema simple and explicit so it is reliably called.
@@ -21,12 +21,12 @@ const MemoryJSONSchema string = `{
   "properties": {
     "memory_type": {
       "type": "string",
-      "description": "Where to store: 'user' (global) or 'conversation' (scoped)",
+      "description": "Where to store: 'user' for global user facts that persist across all conversations, 'conversation' for context specific to this session only",
       "enum": ["user", "conversation"]
     },
     "memory": {
       "type": "string",
-      "description": "The memory content to store, as expressed by the user. This should be a short memory of what the user said that is important to remember. Keep it short and concise."
+      "description": "The memory content to store. Keep it concise and factual (e.g., 'Vegetarian', 'Exercises Mon/Wed/Fri', 'Goal: improve prayer consistency'). Focus on the key information that will be useful for future interactions."
     }
   },
   "required": ["memory_type", "memory"],
