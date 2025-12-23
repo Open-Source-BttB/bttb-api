@@ -120,7 +120,7 @@ const loginHTMLTemplate = `<!DOCTYPE html>
                                         <table role="presentation" border="0" cellspacing="0" cellpadding="0" style="margin: 0 auto;">
                                             <tr>
                                                 <td style="text-align: center;">
-                                                    <a href="{{.LoginURL}}" style="background-color: #FF9901; color: #ffffff; display: inline-block; padding: 15px 30px; text-decoration: none; border-radius: 5px; font-weight: bold;">Sign In to {{.AppName}}</a>
+                                                    <a href="{{.LoginURL}}" style="background-color: #D25E2A; color: #ffffff; display: inline-block; padding: 15px 30px; text-decoration: none; border-radius: 5px; font-weight: bold;">Sign In to {{.AppName}}</a>
                                                 </td>
                                             </tr>
                                         </table>
@@ -203,7 +203,7 @@ const dailyAuthHTMLTemplate = `<!DOCTYPE html>
                                         <table role="presentation" border="0" cellspacing="0" cellpadding="0" style="margin: 0 auto;">
                                             <tr>
                                                 <td style="text-align: center;">
-                                                    <a href="{{.LoginURL}}" style="background-color: #FF9901; color: #ffffff; display: inline-block; padding: 15px 30px; text-decoration: none; border-radius: 5px; font-weight: bold;">Start Workout</a>
+                                                    <a href="{{.LoginURL}}" style="background-color: #D25E2A; color: #ffffff; display: inline-block; padding: 15px 30px; text-decoration: none; border-radius: 5px; font-weight: bold;">Start Workout</a>
                                                 </td>
                                             </tr>
                                         </table>

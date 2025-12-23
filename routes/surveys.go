@@ -487,38 +487,11 @@ func getSurveyWithUserAnswers(c *gin.Context) {
 		surveyID = resolved
 	}
 
-	// Get survey
-	s, err := models.GetSurveyByID(surveyID)
+	// Get survey with questions and answers (create survey_taken if not exists)
+	data, err := models.GetSurveyWithQuestionsAndAnswers(userID, surveyID, true)
 	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Survey not found"})
 		return
-	}
-
-	// Get or create latest survey taken for this user
-	surveyTaken, err := models.GetLatestSurveyTakenForUser(userID, surveyID)
-	if err != nil {
-		c.AbortWithError(http.StatusInternalServerError, err)
-		return
-	}
-
-	// Get all questions
-	questions, err := models.ListSurveyQuestions(surveyID)
-	if err != nil {
-		c.AbortWithError(http.StatusInternalServerError, err)
-		return
-	}
-
-	// Get all answers for this survey taken
-	answers, err := models.ListSurveyTakenAnswers(surveyTaken.ID)
-	if err != nil {
-		c.AbortWithError(http.StatusInternalServerError, err)
-		return
-	}
-
-	// Create a map of question ID to answer for quick lookup
-	answerMap := make(map[int]*models.SurveyTakenAnswer)
-	for i := range answers {
-		answerMap[answers[i].SurveyQuestionID] = &answers[i]
 	}
 
 	type optionDTO struct {
@@ -548,12 +521,12 @@ func getSurveyWithUserAnswers(c *gin.Context) {
 	}
 
 	result := surveyWithAnswersDTO{
-		Survey:      *s,
-		SurveyTaken: *surveyTaken,
+		Survey:      *data.Survey,
+		SurveyTaken: *data.SurveyTaken,
 		Questions:   []questionDTO{},
 	}
 
-	for _, q := range questions {
+	for _, q := range data.Questions {
 		// Get options for this question
 		opts, err := models.ListSurveyQuestionOptions(q.ID)
 		if err != nil {
@@ -562,7 +535,7 @@ func getSurveyWithUserAnswers(c *gin.Context) {
 		}
 
 		// Get answer for this question
-		answer := answerMap[q.ID]
+		answer := data.AnswerMap[q.ID]
 		var answerData *answerDTO
 		var selectedOptionIDs []int
 

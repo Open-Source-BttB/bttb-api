@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"log"
+	"strconv"
 )
 
 // BuildConversationInstructions constructs system instructions for a model based on
@@ -20,6 +21,33 @@ func BuildConversationInstructions(userID string, conversation *models.ChatConve
 		basePersonality = *ag.Personality
 	}
 	systemPrompt := templates.CombineRules(basePersonality, templates.FormattingRules)
+
+	// Add user information (first name, last name, age, sex)
+	if user, err := models.GetUserById(userID); err == nil && user != nil {
+		userInfoPrompt := "\n\nUser Information:"
+		if user.FirstName != "" || user.LastName != "" {
+			userInfoPrompt += "\nName: " + user.FirstName
+			if user.LastName != "" {
+				userInfoPrompt += " " + user.LastName
+			}
+		}
+		if user.Age != nil {
+			userInfoPrompt += "\nAge: " + strconv.Itoa(*user.Age)
+		}
+		if user.Sex != nil && *user.Sex != "" {
+			userInfoPrompt += "\nSex: " + *user.Sex
+		}
+		systemPrompt += userInfoPrompt
+	}
+
+	// Add spiritual-checkup survey data
+	if surveyData, err := models.GetSurveyQuestionsAndAnswersByAlias(userID, "spiritual-checkup"); err == nil && len(surveyData) > 0 {
+		surveyPrompt := "\n\nUser took the following survey and here are their answers:"
+		for _, qa := range surveyData {
+			surveyPrompt += "\nQ: " + qa.Question + "\nA: " + qa.AnswerText
+		}
+		systemPrompt += surveyPrompt
+	}
 
 	// Append compiled knowledge if present; refresh asynchronously if stale
 	knowledgeTTL := utils.GetEnvAsInt("AGENT_KNOWLEDGE_TTL_DAYS", 1)
@@ -36,7 +64,7 @@ func BuildConversationInstructions(userID string, conversation *models.ChatConve
 		jobs.EnqueueCompileAgentKnowledge(userID, conversation.AgentID)
 
 		memoriesPrompt := ""
-		if userMems, err := models.ListUserMemories(userID, 20, conversation.AgentID); err == nil && userMems != nil && len(userMems) > 0 {
+		if userMems, err := models.ListUserMemories(userID, 100, conversation.AgentID); err == nil && userMems != nil && len(userMems) > 0 {
 			for _, m := range userMems {
 				if m.Memory != "" {
 					memoriesPrompt = memoriesPrompt + "\n- " + m.Memory
