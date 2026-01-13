@@ -105,6 +105,14 @@ func RegisterRoutes(server *gin.Engine) {
 	authenticated.GET("/agents/:id/conversations", listFolderContent)
 	authenticated.GET("/agents/:id", getAgent)
 
+	// Memory management
+	authenticated.GET("/memories", listMemories)
+	authenticated.GET("/memories/search", searchMemories)
+	authenticated.POST("/memories", createMemory)
+	authenticated.DELETE("/memories", deleteAllMemories)
+	authenticated.PATCH("/memories/:id", updateMemory)
+	authenticated.DELETE("/memories/:id", deleteMemory)
+
 	// ========================================
 	// ADMIN ROUTES (Admin, Super-admin, Developer)
 	// ========================================

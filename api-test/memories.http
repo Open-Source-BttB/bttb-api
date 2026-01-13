@@ -1,0 +1,146 @@
+# Memory Management API Tests
+# Prerequisites: Run auth.http to get a valid JWT token first
+
+# ============================================
+# USER-LEVEL MEMORIES
+# ============================================
+
+### List user-level memories
+GET {{host}}/memories?level=user
+
+### List user-level memories with limit
+GET {{host}}/memories?level=user&limit=10
+
+### Create user-level memory
+# @name createUserMemory
+POST {{host}}/memories
+Content-Type: application/json
+
+{
+  "memory": "User prefers vegetarian meals"
+}
+
+### Create another user-level memory
+POST {{host}}/memories
+Content-Type: application/json
+
+{
+  "memory": "User exercises Monday, Wednesday, Friday mornings"
+}
+
+### Update user-level memory
+PATCH {{host}}/memories/{{createUserMemory.response.body.memory.id}}
+Content-Type: application/json
+
+{
+  "memory": "User prefers vegan meals (updated from vegetarian)"
+}
+
+### Delete user-level memory
+DELETE {{host}}/memories/{{createUserMemory.response.body.memory.id}}
+
+# ============================================
+# AGENT-LEVEL MEMORIES
+# ============================================
+
+### Get list of agents first
+# @name listAgents
+GET {{host}}/agents
+
+### Create agent-level memory
+# @name createAgentMemory
+POST {{host}}/memories
+Content-Type: application/json
+
+{
+  "memory": "User's workout goal: lose 10 pounds in 3 months",
+  "agent_id": "94f6ea2b-eb1d-417e-ac90-b85f4cfca3fc"
+}
+
+### List agent-level memories
+GET {{host}}/memories?level=agent&agent_id={{listAgents.response.body.agents[0].id}}
+
+### Update agent-level memory
+PATCH {{host}}/memories/{{createAgentMemory.response.body.memory.id}}
+Content-Type: application/json
+
+{
+  "memory": "User's workout goal: lose 15 pounds in 3 months (goal increased)"
+}
+
+### Delete agent-level memory
+DELETE {{host}}/memories/{{createAgentMemory.response.body.memory.id}}
+
+# ============================================
+# CONVERSATION-LEVEL MEMORIES
+# ============================================
+
+### Create a test conversation
+# @name createConversation
+POST {{host}}/conversations
+Content-Type: application/json
+
+{
+  "name": "Test Conversation for Memories",
+  "agent_id": "{{listAgents.response.body.agents[0].id}}"
+}
+
+### Create conversation-level memory
+# @name createConversationMemory
+POST {{host}}/memories
+Content-Type: application/json
+
+{
+  "memory": "User mentioned feeling tired today",
+  "agent_id": "{{listAgents.response.body.agents[0].id}}",
+  "conversation_id": "{{createConversation.response.body.conversation.id}}"
+}
+
+### List conversation-level memories
+GET {{host}}/memories?level=conversation&conversation_id={{createConversation.response.body.conversation.id}}
+
+### Update conversation-level memory
+PATCH {{host}}/memories/{{createConversationMemory.response.body.memory.id}}
+Content-Type: application/json
+
+{
+  "memory": "User mentioned feeling energized today (updated from tired)"
+}
+
+### Delete conversation-level memory
+DELETE {{host}}/memories/{{createConversationMemory.response.body.memory.id}}
+
+### Clean up: Delete test conversation
+DELETE {{host}}/conversations/{{createConversation.response.body.conversation.id}}
+
+# ============================================
+# ERROR HANDLING TESTS
+# ============================================
+
+### Create memory with missing content (should fail)
+POST {{host}}/memories
+Content-Type: application/json
+
+{
+  "agent_id": null
+}
+
+### Update non-existent memory (should return 404)
+PATCH {{host}}/memories/999999999
+Content-Type: application/json
+
+{
+  "memory": "This should fail"
+}
+
+### Delete non-existent memory (should return 404)
+DELETE {{host}}/memories/999999999
+
+### Invalid level parameter (should return 400)
+GET {{host}}/memories?level=invalid_level
+
+### Agent level without agent_id (should return 400)
+GET {{host}}/memories?level=agent
+
+### Conversation level without conversation_id (should return 400)
+GET {{host}}/memories?level=conversation
