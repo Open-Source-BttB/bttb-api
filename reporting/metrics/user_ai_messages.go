@@ -2,64 +2,47 @@ package metrics
 
 import (
 	"context"
-	"database/sql"
 
 	"bttb/reporting"
 
 	"github.com/lib/pq"
 )
 
-type UserAIMessagesMetric struct {
-	BaseMetric
+const UserAIMessagesMetricKey = "user_ai_messages"
+
+type UserAIMessagesMetric struct{}
+
+func NewUserAIMessagesMetric() *UserAIMessagesMetric {
+	return &UserAIMessagesMetric{}
 }
 
-func NewUserAIMessagesMetric() UserAIMessagesMetric {
-	return UserAIMessagesMetric{BaseMetric: NewMetric("user_ai_messages", "User MSSGS to AIs")}
+func (m *UserAIMessagesMetric) Key() string {
+	return UserAIMessagesMetricKey
 }
 
-func (m UserAIMessagesMetric) GetMetric(ctx context.Context, db *sql.DB, period reporting.Period) (reporting.MetricValue, error) {
-	userID, err := requireUserID(ctx)
-	if err != nil {
-		return 0, err
+func (m *UserAIMessagesMetric) Columns() []reporting.Column {
+	return []reporting.Column{
+		{Key: "user_ai_messages", Label: "User MSSGS to AIs", Type: reporting.ColumnTypeNumber},
 	}
-
-	startUTC, endUTC, _, err := periodBoundsUTC(period)
-	if err != nil {
-		return 0, err
-	}
-
-	var count int64
-	if err := db.QueryRowContext(
-		ctx,
-		`SELECT COUNT(*)
-		FROM chat_messages cm
-		JOIN chat_conversations cc ON cc.id = cm.conversation_id
-		WHERE cc.user_id = $1
-			AND cm.role = 'user'
-			AND cm.created_at >= $2
-			AND cm.created_at <= $3`,
-		userID,
-		startUTC,
-		endUTC,
-	).Scan(&count); err != nil {
-		return 0, err
-	}
-
-	return count, nil
 }
 
-func (m UserAIMessagesMetric) GetMetrics(ctx context.Context, db *sql.DB, userIDs []string, period reporting.Period) (map[string]reporting.MetricValue, error) {
-	values := initUserValueMap(userIDs, int64(0))
-	if len(userIDs) == 0 {
-		return values, nil
+func (m *UserAIMessagesMetric) Compute(ctx context.Context, users []reporting.UserID) (reporting.MetricResult, error) {
+	result := reporting.MetricResult{}
+	if len(users) == 0 {
+		return result, nil
 	}
 
-	startUTC, endUTC, _, err := periodBoundsUTC(period)
+	conn, err := getDB()
 	if err != nil {
 		return nil, err
 	}
 
-	rows, err := db.QueryContext(
+	startUTC, endUTC, err := periodBoundsUTC(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	rows, err := conn.QueryContext(
 		ctx,
 		`SELECT cc.user_id, COUNT(*)
 		FROM chat_messages cm
@@ -69,7 +52,7 @@ func (m UserAIMessagesMetric) GetMetrics(ctx context.Context, db *sql.DB, userID
 			AND cm.created_at >= $2
 			AND cm.created_at <= $3
 		GROUP BY cc.user_id`,
-		pq.Array(userIDs),
+		pq.Array(toUserIDs(users)),
 		startUTC,
 		endUTC,
 	)
@@ -84,12 +67,18 @@ func (m UserAIMessagesMetric) GetMetrics(ctx context.Context, db *sql.DB, userID
 		if err := rows.Scan(&userID, &count); err != nil {
 			return nil, err
 		}
-		values[userID] = count
+		result[reporting.UserID(userID)] = map[string]any{
+			"user_ai_messages": count,
+		}
 	}
 
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
 
-	return values, nil
+	return result, nil
+}
+
+func init() {
+	_ = reporting.RegisterMetric(NewUserAIMessagesMetric())
 }

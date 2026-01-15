@@ -1,70 +1,92 @@
 # Reporting Module
 
-This module provides a small framework to define report metrics and resolve them for a time period.
+This module follows the metric-first, column-driven design from the spec.
 
 ## Core types
 
-- `reporting.Metric`: `{ID, Label, Value}` with `Value` restricted to string or number.
-- `reporting.Period`: `Start`, `End`, and `Timezone` (IANA tz string).
-- `reporting.MetricDefinition`: implement `GetMetric(ctx, db, period)`.
+- `reporting.Column` defines dynamic columns (`Key`, `Label`, `Type`).
+- `reporting.Row` is a dynamic row (`map[string]any`).
+- `reporting.Metric` provides `Key`, `Columns`, and `Compute`.
+- `reporting.ReportDefinition` declares which metric keys (and optional column filter).
+- `reporting.Exporter` exports rows + columns (CSV included).
+- `reporting.Period` and `reporting.WithPeriod()` provide time window context.
 
 ## Creating a metric
 
 1. Add a new file in `reporting/metrics/`.
-2. Implement `MetricDefinition`:
+2. Implement `Metric` and self-register in `init()`:
 
 ```
-type MyMetric struct {
-	BaseMetric
+type MyMetric struct{}
+
+func (m *MyMetric) Key() string { return "my_metric" }
+
+func (m *MyMetric) Columns() []reporting.Column {
+	return []reporting.Column{
+		{Key: "my_column", Label: "My Column", Type: reporting.ColumnTypeNumber},
+	}
 }
 
-func NewMyMetric() MyMetric {
-	return MyMetric{BaseMetric: NewMetric("my_metric", "My Metric")}
+func (m *MyMetric) Compute(ctx context.Context, users []reporting.UserID) (reporting.MetricResult, error) {
+	// TODO: query DB once and return per-user values.
+	return reporting.MetricResult{}, nil
 }
 
-func (m MyMetric) GetMetric(ctx context.Context, db *sql.DB, period reporting.Period) (reporting.MetricValue, error) {
-	// TODO: query DB or compute.
-	return 0, nil
-}
-```
-
-## Bulk metrics (optimized)
-
-For metrics that can be computed for many users in one query, implement `BulkMetricDefinition`:
-
-```
-func (m MyMetric) GetMetrics(ctx context.Context, db *sql.DB, userIDs []string, period reporting.Period) (map[string]reporting.MetricValue, error) {
-	// TODO: query DB with user_id = ANY($1) and return a value per user ID.
-	return map[string]reporting.MetricValue{}, nil
+func init() {
+	_ = reporting.RegisterMetric(&MyMetric{})
 }
 ```
 
-## Generating a report
-
-Use the reporting service directly or through `services.ReportingService`:
+## Running a report
 
 ```
 period := reporting.Period{
 	Start:    time.Now().Add(-24 * time.Hour),
 	End:      time.Now(),
-	Timezone: "UTC",
+	Timezone: "America/Chicago",
 }
 
-defs := []reporting.MetricDefinition{
-	metrics.NewUserEmailMetric(),
-	metrics.NewVideo100Metric(),
+ctx := reporting.WithPeriod(context.Background(), period)
+users, _ := reporting.ListUserRegistrations(ctx, period)
+
+report := reporting.ReportDefinition{
+	Metrics: []string{"user_profile", "video_progress"},
+	Columns: []string{"user_email", "video_start", "video_100"}, // optional filter
 }
 
-reporter := reporting.NewReportService(nil) // nil uses db.DB
-metrics, err := reporter.Generate(ctx, defs, period)
+rows, columns, err := reporting.RunReport(ctx, report, users)
 ```
 
-## Generating a per-user report
-
-For user-scoped metrics, pass a `UserContext` per user and generate rows:
+## Exporting
 
 ```
-users, _ := reporting.ListUserRegistrations(ctx, nil, period)
-userReporter := reporting.NewUserReportService(nil)
-rows, err := userReporter.Generate(ctx, users, defs, period)
+exporter := exporters.NewCSVExporter()
+csvBytes, err := exporter.Export(rows, columns)
+```
+
+## CLI usage
+
+Run a report from the command line:
+
+```
+go run ./cmd/reporting \
+  --timezone America/Chicago \
+  --metrics user_profile,video_progress,user_ai_messages \
+  --columns user_email,video_start,video_100 \
+  --start 2026-01-13 \
+  --end 2026-01-14 \
+  --output /tmp/daily_user_report.csv
+```
+
+- If `--start`/`--end` are omitted, it defaults to the last 24 hours.
+- Use `--metrics all` to run every registered metric.
+
+Send the report by email instead of writing a file:
+
+```
+go run ./cmd/reporting \
+  --timezone America/Chicago \
+  --metrics user_profile,video_progress,user_ai_messages \
+  --emails admin@example.com,ops@example.com \
+  --subject "Daily User Report"
 ```

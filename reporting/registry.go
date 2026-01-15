@@ -2,40 +2,32 @@ package reporting
 
 import "fmt"
 
-type Registry struct {
-	metrics map[string]MetricDefinition
-}
+var registry = map[string]Metric{}
 
-func NewRegistry() *Registry {
-	return &Registry{metrics: map[string]MetricDefinition{}}
-}
-
-func (r *Registry) Register(def MetricDefinition) error {
-	if def == nil {
-		return fmt.Errorf("reporting: metric definition is nil")
+func RegisterMetric(metric Metric) error {
+	if metric == nil {
+		return fmt.Errorf("reporting: metric is nil")
 	}
-
-	id := def.ID()
-	if id == "" {
-		return fmt.Errorf("reporting: metric id is required")
+	key := metric.Key()
+	if key == "" {
+		return fmt.Errorf("reporting: metric key is required")
 	}
-	if _, exists := r.metrics[id]; exists {
-		return fmt.Errorf("reporting: metric id %q already registered", id)
+	if _, exists := registry[key]; exists {
+		return fmt.Errorf("reporting: metric %q already registered", key)
 	}
-
-	r.metrics[id] = def
+	registry[key] = metric
 	return nil
 }
 
-func (r *Registry) Get(id string) (MetricDefinition, bool) {
-	def, ok := r.metrics[id]
-	return def, ok
+func GetMetric(key string) (Metric, bool) {
+	metric, ok := registry[key]
+	return metric, ok
 }
 
-func (r *Registry) List() []MetricDefinition {
-	list := make([]MetricDefinition, 0, len(r.metrics))
-	for _, def := range r.metrics {
-		list = append(list, def)
+func ListMetrics() []Metric {
+	metrics := make([]Metric, 0, len(registry))
+	for _, metric := range registry {
+		metrics = append(metrics, metric)
 	}
-	return list
+	return metrics
 }

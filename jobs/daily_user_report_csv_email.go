@@ -1,15 +1,13 @@
 package jobs
 
 import (
-	"bytes"
 	"context"
-	"encoding/csv"
 	"fmt"
 	"log"
 	"time"
 
-	"bttb/db"
 	"bttb/reporting"
+	"bttb/reporting/exporters"
 	"bttb/reporting/metrics"
 	"bttb/templates"
 )
@@ -33,8 +31,8 @@ func (j DailyUserReportCSVEmailJob) Execute() error {
 		return err
 	}
 
-	ctx := context.Background()
-	users, err := reporting.ListUserRegistrations(ctx, db.DB, period)
+	ctx := reporting.WithPeriod(context.Background(), period)
+	users, err := reporting.ListUserRegistrations(ctx, period)
 	if err != nil {
 		log.Printf("Failed to load user registrations: %v", err)
 		return err
@@ -45,28 +43,22 @@ func (j DailyUserReportCSVEmailJob) Execute() error {
 		return nil
 	}
 
-	defs := []reporting.MetricDefinition{
-		metrics.NewUserIDMetric(),
-		metrics.NewUserEmailMetric(),
-		metrics.NewUserFirstNameMetric(),
-		metrics.NewUserLastNameMetric(),
-		metrics.NewUserSignupDateMetric(),
-		metrics.NewVideoStartMetric(),
-		metrics.NewVideo25Metric(),
-		metrics.NewVideo50Metric(),
-		metrics.NewVideo75Metric(),
-		metrics.NewVideo100Metric(),
-		metrics.NewUserAIMessagesMetric(),
+	report := reporting.ReportDefinition{
+		Metrics: []string{
+			metrics.UserProfileMetricKey,
+			metrics.VideoProgressMetricKey,
+			metrics.UserAIMessagesMetricKey,
+		},
 	}
 
-	reporter := reporting.NewUserReportService(db.DB)
-	rows, err := reporter.Generate(ctx, users, defs, period)
+	rows, columns, err := reporting.RunReport(ctx, report, users)
 	if err != nil {
 		log.Printf("Failed to generate report metrics: %v", err)
 		return err
 	}
 
-	csvContent, err := generateDailyUserReportCSV(rows)
+	exporter := exporters.NewCSVExporter()
+	csvContent, err := exporter.Export(rows, columns)
 	if err != nil {
 		log.Printf("Failed to generate CSV content: %v", err)
 		return err
@@ -121,94 +113,6 @@ func buildDailyUserReportPeriod() (reporting.Period, error) {
 		End:      end,
 		Timezone: "America/Chicago",
 	}, nil
-}
-
-func generateDailyUserReportCSV(rows []reporting.UserReportRow) ([]byte, error) {
-	var buf bytes.Buffer
-	writer := csv.NewWriter(&buf)
-
-	header := []string{
-		"User ID",
-		"User Email",
-		"User F. Name",
-		"User L. Name",
-		"User Signup Date",
-		"Video Start",
-		"Video 25",
-		"Video 50",
-		"Video 75",
-		"Video 100",
-		"User MSSGS to AIs",
-	}
-	if err := writer.Write(header); err != nil {
-		return nil, err
-	}
-
-	for _, row := range rows {
-		values := map[string]reporting.MetricValue{}
-		for _, metric := range row.Metrics {
-			values[metric.ID] = metric.Value
-		}
-
-		record := []string{
-			formatMetricValue(values["user_id"]),
-			formatMetricValue(values["user_email"]),
-			formatMetricValue(values["user_first_name"]),
-			formatMetricValue(values["user_last_name"]),
-			formatMetricValue(values["user_signup_date"]),
-			formatMetricValue(values["video_start"]),
-			formatMetricValue(values["video_25"]),
-			formatMetricValue(values["video_50"]),
-			formatMetricValue(values["video_75"]),
-			formatMetricValue(values["video_100"]),
-			formatMetricValue(values["user_ai_messages"]),
-		}
-		if err := writer.Write(record); err != nil {
-			return nil, err
-		}
-	}
-
-	writer.Flush()
-	if err := writer.Error(); err != nil {
-		return nil, err
-	}
-
-	return buf.Bytes(), nil
-}
-
-func formatMetricValue(value reporting.MetricValue) string {
-	switch v := value.(type) {
-	case nil:
-		return ""
-	case string:
-		return v
-	case int:
-		return fmt.Sprintf("%d", v)
-	case int8:
-		return fmt.Sprintf("%d", v)
-	case int16:
-		return fmt.Sprintf("%d", v)
-	case int32:
-		return fmt.Sprintf("%d", v)
-	case int64:
-		return fmt.Sprintf("%d", v)
-	case uint:
-		return fmt.Sprintf("%d", v)
-	case uint8:
-		return fmt.Sprintf("%d", v)
-	case uint16:
-		return fmt.Sprintf("%d", v)
-	case uint32:
-		return fmt.Sprintf("%d", v)
-	case uint64:
-		return fmt.Sprintf("%d", v)
-	case float32:
-		return fmt.Sprintf("%g", v)
-	case float64:
-		return fmt.Sprintf("%g", v)
-	default:
-		return fmt.Sprintf("%v", v)
-	}
 }
 
 func mustLoadLocation(name string) *time.Location {

@@ -2,32 +2,37 @@ package metrics
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"time"
 
+	"bttb/db"
 	"bttb/reporting"
 )
 
-func requireUserID(ctx context.Context) (string, error) {
-	userID, ok := reporting.UserIDFromContext(ctx)
+func getDB() (*sql.DB, error) {
+	if db.DB == nil {
+		return nil, fmt.Errorf("reporting: database connection is nil")
+	}
+	return db.DB, nil
+}
+
+func periodBoundsUTC(ctx context.Context) (time.Time, time.Time, error) {
+	period, ok := reporting.PeriodFrom(ctx)
 	if !ok {
-		return "", fmt.Errorf("reporting: user context is required for this metric")
+		return time.Time{}, time.Time{}, fmt.Errorf("reporting: period is required in context")
 	}
-	return userID, nil
-}
-
-func periodBoundsUTC(period reporting.Period) (time.Time, time.Time, *time.Location, error) {
-	startUTC, endUTC, loc, err := period.BoundsUTC()
+	startUTC, endUTC, _, err := period.BoundsUTC()
 	if err != nil {
-		return time.Time{}, time.Time{}, nil, err
+		return time.Time{}, time.Time{}, err
 	}
-	return startUTC, endUTC, loc, nil
+	return startUTC, endUTC, nil
 }
 
-func initUserValueMap(userIDs []string, defaultValue reporting.MetricValue) map[string]reporting.MetricValue {
-	values := make(map[string]reporting.MetricValue, len(userIDs))
-	for _, id := range userIDs {
-		values[id] = defaultValue
+func toUserIDs(users []reporting.UserID) []string {
+	ids := make([]string, 0, len(users))
+	for _, user := range users {
+		ids = append(ids, string(user))
 	}
-	return values
+	return ids
 }
