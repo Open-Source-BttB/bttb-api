@@ -11,4 +11,5 @@ const (
 	LockDailyUserEmail   int64 = 10001
 	LockAdminDigestEmail int64 = 10002
 	LockAdminDigestCSV   int64 = 10003
+	LockDailyUserReport  int64 = 10004
 )
