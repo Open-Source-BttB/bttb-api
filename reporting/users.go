@@ -45,3 +45,34 @@ func ListUserRegistrations(ctx context.Context, period Period) ([]UserID, error)
 
 	return users, nil
 }
+
+func ListAllUsers(ctx context.Context) ([]UserID, error) {
+	if db.DB == nil {
+		return nil, sql.ErrConnDone
+	}
+
+	rows, err := db.DB.QueryContext(
+		ctx,
+		`SELECT id
+		FROM users
+		ORDER BY created_at DESC`,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	users := []UserID{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		users = append(users, UserID(id))
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	return users, nil
+}

@@ -32,14 +32,15 @@ func (j DailyUserReportCSVEmailJob) Execute() error {
 	}
 
 	ctx := reporting.WithPeriod(context.Background(), period)
-	users, err := reporting.ListUserRegistrations(ctx, period)
+	// users, err := reporting.ListUserRegistrations(ctx, period)
+	users, err := reporting.ListAllUsers(ctx)
 	if err != nil {
 		log.Printf("Failed to load user registrations: %v", err)
 		return err
 	}
 
 	if len(users) == 0 {
-		log.Println("No new users in the last 24 hours, skipping daily user report CSV")
+		log.Println("No users found, skipping daily user report CSV")
 		return nil
 	}
 
