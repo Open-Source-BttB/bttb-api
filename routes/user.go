@@ -31,7 +31,7 @@ func getLatestSpiritualCheckupPLevel(userID string) (*string, *time.Time) {
 	if err != nil {
 		return nil, nil
 	}
-	plevel, err := models.GetLatestUserPLevel(userID, surveyID)
+	plevel, err := models.GetLatestUserPLevelForSurvey(userID, surveyID)
 	if err != nil || plevel == nil {
 		return nil, nil
 	}

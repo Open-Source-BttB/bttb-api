@@ -7,26 +7,27 @@ import (
 )
 
 type UserPLevel struct {
-	ID         int64     `json:"id"`
-	UserID     string    `json:"user_id"`
-	SurveyID   string    `json:"survey_id"`
-	PLevel     string    `json:"plevel"`
-	ComputedAt time.Time `json:"computed_at"`
-	CreatedAt  time.Time `json:"created_at"`
-	UpdatedAt  time.Time `json:"updated_at"`
+	ID            int64     `json:"id"`
+	UserID        string    `json:"user_id"`
+	SurveyTakenID string    `json:"survey_taken_id"`
+	PLevel        string    `json:"plevel"`
+	ComputedAt    time.Time `json:"computed_at"`
+	CreatedAt     time.Time `json:"created_at"`
+	UpdatedAt     time.Time `json:"updated_at"`
 }
 
-func GetLatestUserPLevel(userID string, surveyID string) (*UserPLevel, error) {
+func GetLatestUserPLevelForSurvey(userID string, surveyID string) (*UserPLevel, error) {
 	row := db.DB.QueryRow(`
-		SELECT id, user_id, survey_id, plevel, computed_at, created_at, updated_at
-		FROM user_plevels
-		WHERE user_id = $1 AND survey_id = $2
-		ORDER BY computed_at DESC
+		SELECT up.id, up.user_id, up.survey_taken_id, up.plevel, up.computed_at, up.created_at, up.updated_at
+		FROM user_plevels up
+		JOIN survey_taken st ON st.id = up.survey_taken_id
+		WHERE up.user_id = $1 AND st.survey_id = $2
+		ORDER BY up.computed_at DESC
 		LIMIT 1
 	`, userID, surveyID)
 
 	var p UserPLevel
-	if err := row.Scan(&p.ID, &p.UserID, &p.SurveyID, &p.PLevel, &p.ComputedAt, &p.CreatedAt, &p.UpdatedAt); err != nil {
+	if err := row.Scan(&p.ID, &p.UserID, &p.SurveyTakenID, &p.PLevel, &p.ComputedAt, &p.CreatedAt, &p.UpdatedAt); err != nil {
 		if err == sql.ErrNoRows {
 			return nil, nil
 		}
@@ -35,16 +36,16 @@ func GetLatestUserPLevel(userID string, surveyID string) (*UserPLevel, error) {
 	return &p, nil
 }
 
-func InsertUserPLevel(userID string, surveyID string, plevel string, computedAt time.Time) (*UserPLevel, error) {
+func InsertUserPLevel(userID string, surveyTakenID string, plevel string, computedAt time.Time) (*UserPLevel, error) {
 	row := db.DB.QueryRow(`
-		INSERT INTO user_plevels (user_id, survey_id, plevel, computed_at)
+		INSERT INTO user_plevels (user_id, survey_taken_id, plevel, computed_at)
 		VALUES ($1, $2, $3, $4)
 		RETURNING id, created_at, updated_at
-	`, userID, surveyID, plevel, computedAt)
+	`, userID, surveyTakenID, plevel, computedAt)
 
 	var p UserPLevel
 	p.UserID = userID
-	p.SurveyID = surveyID
+	p.SurveyTakenID = surveyTakenID
 	p.PLevel = plevel
 	p.ComputedAt = computedAt
 	if err := row.Scan(&p.ID, &p.CreatedAt, &p.UpdatedAt); err != nil {

@@ -67,7 +67,7 @@ func computeAndStoreUserPLevel(surveyTakenID string) error {
 	}
 
 	computedAt := *take.CompletedAt
-	return storePLevelIfChanged(take.UserID, take.SurveyID, plevel, computedAt)
+	return storePLevelIfChanged(take.UserID, take.SurveyID, take.ID, plevel, computedAt)
 }
 
 func resolveSpiritualCheckupSurveyID() (string, error) {
@@ -159,15 +159,15 @@ func optionOrderIndexForAnswer(questionID int, answer models.SurveyTakenAnswer) 
 	return 0, fmt.Errorf("plevel: option not found question_id=%d option_id=%d", questionID, optionID)
 }
 
-func storePLevelIfChanged(userID string, surveyID string, plevel string, computedAt time.Time) error {
-	latest, err := models.GetLatestUserPLevel(userID, surveyID)
+func storePLevelIfChanged(userID string, surveyID string, surveyTakenID string, plevel string, computedAt time.Time) error {
+	latest, err := models.GetLatestUserPLevelForSurvey(userID, surveyID)
 	if err != nil {
 		return err
 	}
 	if latest != nil && latest.PLevel == plevel {
 		return nil
 	}
-	_, err = models.InsertUserPLevel(userID, surveyID, plevel, computedAt)
+	_, err = models.InsertUserPLevel(userID, surveyTakenID, plevel, computedAt)
 	return err
 }
 
@@ -208,7 +208,7 @@ func RunUserPLevelBackfill(ctx context.Context) error {
 			}
 			continue
 		}
-		if err := storePLevelIfChanged(userID, sID, plevel, completed); err != nil {
+		if err := storePLevelIfChanged(userID, sID, takeID, plevel, completed); err != nil {
 			return err
 		}
 	}
