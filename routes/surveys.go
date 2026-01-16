@@ -1,6 +1,7 @@
 package routes
 
 import (
+	"bttb/jobs"
 	"bttb/models"
 	"database/sql"
 	"fmt"
@@ -330,10 +331,17 @@ func upsertAnswer(c *gin.Context) {
 		t, err := models.GetSurveyTakenByID(req.SurveyTakenID)
 		if err == nil {
 			_ = t.SetLastAnsweredQuestionID(req.QuestionID)
-			if ok, _ := models.AreRequiredQuestionsAnswered(t.ID); ok {
-				_ = t.Complete()
-			} else if isLast, _ := models.IsLastQuestionInSurvey(req.QuestionID); isLast {
-				_ = t.Complete()
+			// can complete if all required questions are answered or if the last question is answered
+			shouldComplete, _ := models.AreRequiredQuestionsAnswered(t.ID)
+			if !shouldComplete {
+				shouldComplete, _ = models.IsLastQuestionInSurvey(req.QuestionID)
+			}
+			if shouldComplete {
+				if err := t.Complete(); err == nil {
+					if shouldEnqueuePLevel(t.SurveyID) {
+						jobs.EnqueueUserPLevelJob(t.ID)
+					}
+				}
 			}
 		}
 		c.JSON(http.StatusOK, ans)
@@ -355,10 +363,17 @@ func upsertAnswer(c *gin.Context) {
 	t, err := models.GetSurveyTakenByID(req.SurveyTakenID)
 	if err == nil {
 		_ = t.SetLastAnsweredQuestionID(req.QuestionID)
-		if ok, _ := models.AreRequiredQuestionsAnswered(t.ID); ok {
-			_ = t.Complete()
-		} else if isLast, _ := models.IsLastQuestionInSurvey(req.QuestionID); isLast {
-			_ = t.Complete()
+		// can complete if all required questions are answered or if the last question is answered
+		shouldComplete, _ := models.AreRequiredQuestionsAnswered(t.ID)
+		if !shouldComplete {
+			shouldComplete, _ = models.IsLastQuestionInSurvey(req.QuestionID)
+		}
+		if shouldComplete {
+			if err := t.Complete(); err == nil {
+				if shouldEnqueuePLevel(t.SurveyID) {
+					jobs.EnqueueUserPLevelJob(t.ID)
+				}
+			}
 		}
 	}
 
@@ -386,7 +401,18 @@ func completeSurvey(c *gin.Context) {
 		c.AbortWithError(http.StatusInternalServerError, err)
 		return
 	}
+	if shouldEnqueuePLevel(t.SurveyID) {
+		jobs.EnqueueUserPLevelJob(t.ID)
+	}
 	c.JSON(http.StatusOK, t)
+}
+
+func shouldEnqueuePLevel(surveyID string) bool {
+	resolved, err := models.ResolveAlias("survey", "spiritual-checkup")
+	if err != nil {
+		return false
+	}
+	return resolved == surveyID
 }
 
 // getSurveyFull returns a survey with all questions and options in a single object

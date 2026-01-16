@@ -1,0 +1,67 @@
+### P1 batch (REST Client: Send All Requests)
+# Run auth flow first so cookies are set (see api-test/auth.http).
+
+### Load spiritual-checkup survey metadata
+# @name surveyFull
+GET {{host}}/surveys/spiritual-checkup/full?is_alias=true
+
+### Response-derived variables (run the GET above first)
+@survey_id = {{surveyFull.response.body.id}}
+@q1_id = {{surveyFull.response.body.questions[0].id}}
+@q2_id = {{surveyFull.response.body.questions[1].id}}
+@q3_id = {{surveyFull.response.body.questions[2].id}}
+@q4_id = {{surveyFull.response.body.questions[3].id}}
+
+@q1_opt1 = {{surveyFull.response.body.questions[0].options[0].id}}
+@q2_opt6 = {{surveyFull.response.body.questions[1].options[5].id}}
+@q3_opt4 = {{surveyFull.response.body.questions[2].options[3].id}}
+@q4_opt3 = {{surveyFull.response.body.questions[3].options[2].id}}
+
+### Start P1 survey
+# @name startP1
+POST {{host}}/surveys/start
+Content-Type: application/json
+
+{
+  "survey_id": "{{survey_id}}"
+}
+
+###
+POST {{host}}/surveys/answer
+Content-Type: application/json
+
+{
+  "survey_taken_id": "{{startP1.response.body.id}}",
+  "question_id": {{q1_id}},
+  "option_ids": [{{q1_opt1}}]
+}
+
+###
+POST {{host}}/surveys/answer
+Content-Type: application/json
+
+{
+  "survey_taken_id": "{{startP1.response.body.id}}",
+  "question_id": {{q2_id}},
+  "option_ids": [{{q2_opt6}}]
+}
+
+###
+POST {{host}}/surveys/answer
+Content-Type: application/json
+
+{
+  "survey_taken_id": "{{startP1.response.body.id}}",
+  "question_id": {{q3_id}},
+  "option_ids": [{{q3_opt4}}]
+}
+
+###
+POST {{host}}/surveys/answer
+Content-Type: application/json
+
+{
+  "survey_taken_id": "{{startP1.response.body.id}}",
+  "question_id": {{q4_id}},
+  "option_ids": [{{q4_opt3}}]
+}

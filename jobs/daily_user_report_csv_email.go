@@ -45,9 +45,11 @@ func (j DailyUserReportCSVEmailJob) Execute() error {
 
 	report := reporting.ReportDefinition{
 		Metrics: []string{
+			metrics.ReportDateMetricKey,
 			metrics.UserProfileMetricKey,
 			metrics.VideoProgressMetricKey,
 			metrics.UserAIMessagesMetricKey,
+			metrics.UserPLevelMetricKey,
 		},
 	}
 
@@ -57,7 +59,12 @@ func (j DailyUserReportCSVEmailJob) Execute() error {
 		return err
 	}
 
-	exporter := exporters.NewCSVExporter()
+	loc, locErr := time.LoadLocation(period.Timezone)
+	if locErr != nil {
+		log.Printf("Failed to load report timezone: %v", locErr)
+		return locErr
+	}
+	exporter := exporters.NewCSVExporterWithLocation(loc)
 	csvContent, err := exporter.Export(rows, columns)
 	if err != nil {
 		log.Printf("Failed to generate CSV content: %v", err)
@@ -75,7 +82,8 @@ func (j DailyUserReportCSVEmailJob) Execute() error {
 		UserCount:    len(users),
 		CSVFilename:  attachment.Filename,
 		ReportDate:   reportDate,
-		ReportPeriod: "Last 24 hours (America/Chicago)",
+		ReportPeriod: "Last 24 hours",
+		Timezone:     "America/Chicago",
 	}
 
 	htmlContent, textContent, err := templates.GetAdminDigestCSVEmailTemplate(emailData)
@@ -88,7 +96,7 @@ func (j DailyUserReportCSVEmailJob) Execute() error {
 	for _, adminEmail := range adminEmails {
 		SendEmailJobWithAttachment(
 			adminEmail,
-			fmt.Sprintf("Daily User Report - %s", reportDate),
+			fmt.Sprintf("Daily User Report BTTB.ai - %s", reportDate),
 			textContent,
 			htmlContent,
 			[]EmailAttachment{attachment},
@@ -125,7 +133,22 @@ func mustLoadLocation(name string) *time.Location {
 
 // ScheduleDailyUserReportCSVEmail schedules the daily user report CSV email job.
 func ScheduleDailyUserReportCSVEmail(scheduler *Scheduler) error {
-	return scheduler.AddJob("0 0 9 * * *", func() {
+	// Schedule at 12:10 AM America/Chicago time (10 minutes after midnight)
+	return scheduler.AddJob("CRON_TZ=America/Chicago 0 10 0 * * *", func() {
+		if err := WithPgAdvisoryLock(context.Background(), LockDailyUserReport, func() error {
+			job := DailyUserReportCSVEmailJob{}
+			return job.Execute()
+		}); err != nil {
+			log.Printf("Daily user report CSV email job failed: %v", err)
+		}
+	})
+}
+
+func ScheduleDailyUserReportCSVEmailTest(scheduler *Scheduler) error {
+	// Run once, 1 minute from now, then do nothing (for development/testing)
+	runTime := time.Now().Add(1 * time.Minute)
+	cronExpr := fmt.Sprintf("0 %d %d %d %d *", runTime.Minute(), runTime.Hour(), runTime.Day(), int(runTime.Month()))
+	return scheduler.AddJob(cronExpr, func() {
 		if err := WithPgAdvisoryLock(context.Background(), LockDailyUserReport, func() error {
 			job := DailyUserReportCSVEmailJob{}
 			return job.Execute()

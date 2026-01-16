@@ -12,6 +12,7 @@ type AdminDigestCSVEmailData struct {
 	CSVFilename  string
 	ReportDate   string
 	ReportPeriod string
+	Timezone     string
 	TemplateData
 }
 
@@ -46,75 +47,27 @@ const adminDigestCSVHTMLTemplate = `<!DOCTYPE html>
     <table role="presentation" width="100%" border="0" cellspacing="0" cellpadding="0" style="min-width: 100%;">
         <tr>
             <td align="center" style="padding: 20px 0;">
-                <!-- Main content table with max-width -->
                 <table role="presentation" width="100%" style="max-width: 600px; margin: 0 auto; background-color: #ffffff; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
                     <tr>
-                        <td style="padding: 20px 0; text-align: center; background-color: #ffffff; border-top-left-radius: 8px; border-top-right-radius: 8px;">
-                            <h1 style="color: #2C3E50; margin: 0;">{{.AppName}} Daily User Report</h1>
-                        </td>
-                    </tr>
-                    <tr>
-                        <td style="padding: 40px 30px; background-color: #ffffff;">
-                            <table role="presentation" width="100%" border="0" cellspacing="0" cellpadding="0">
-                                <tr>
-                                    <td style="padding: 0 0 20px 0;">
-                                        <p style="margin: 0; font-size: 16px; line-height: 24px; color: #555555;">
-                                            Hello Admin,
-                                        </p>
-                                    </td>
-                                </tr>
-                                <tr>
-                                    <td style="padding: 0 0 20px 0;">
-                                        <p style="margin: 0; font-size: 16px; line-height: 24px; color: #555555;">
-                                            Here's your daily user registration report for <strong>{{.ReportDate}}</strong>.
-                                        </p>
-                                    </td>
-                                </tr>
-                                <tr>
-                                    <td style="padding: 20px 0;">
-                                        <div style="background-color: #f8f9fa; padding: 20px; border-radius: 5px; margin: 20px 0;">
-                                            <h2 style="margin: 0 0 15px 0; color: #2C3E50;">Report Summary</h2>
-                                            <table role="presentation" width="100%" border="0" cellspacing="0" cellpadding="0">
-                                                <tr>
-                                                    <td style="padding: 5px 0; font-weight: bold; color: #2C3E50;">Period:</td>
-                                                    <td style="padding: 5px 0; color: #555555;">{{.ReportPeriod}}</td>
-                                                </tr>
-                                                <tr>
-                                                    <td style="padding: 5px 0; font-weight: bold; color: #2C3E50;">New Users:</td>
-                                                    <td style="padding: 5px 0; color: #555555; font-weight: bold;">{{.UserCount}}</td>
-                                                </tr>
-                                            </table>
-                                        </div>
-                                    </td>
-                                </tr>
-                                <tr>
-                                    <td style="padding: 20px 0;">
-                                        <div style="background-color: #e3f2fd; padding: 20px; border-radius: 5px; border-left: 4px solid #2196F3;">
-                                            <h3 style="margin: 0 0 10px 0; color: #1976D2;">📎 CSV Attachment</h3>
-                                            <p style="margin: 0; font-size: 14px; line-height: 20px; color: #555555;">
-                                                A CSV file named <strong>"{{.CSVFilename}}"</strong> has been attached to this email containing detailed information about all new user registrations.
-                                            </p>
-                                            <p style="margin: 10px 0 0 0; font-size: 13px; line-height: 18px; color: #777777;">
-                                                You can open this file in Excel, Google Sheets, or any spreadsheet application to analyze the data.
-                                            </p>
-                                        </div>
-                                    </td>
-                                </tr>
-                                <tr>
-                                    <td style="padding: 20px 0;">
-                                        <p style="margin: 0; font-size: 14px; line-height: 20px; color: #777777;">
-                                            This report is generated automatically every day. If you have any questions about the data or need additional reports, please contact the development team.
-                                        </p>
-                                    </td>
-                                </tr>
-                            </table>
-                        </td>
-                    </tr>
-                    <tr>
-                        <td style="padding: 20px; text-align: center; background-color: #f8f9fa; border-bottom-left-radius: 8px; border-bottom-right-radius: 8px;">
-                            <p style="margin: 0; font-size: 12px; line-height: 20px; color: #999999;">
-                                &copy; {{.Year}} {{.AppName}}. All rights reserved.<br>
-                                This is an automated daily report. Please do not reply to this email.
+                        <td style="padding: 24px 30px;">
+                            <h2 style="color: #2C3E50; margin: 0 0 16px 0;">Daily User Report - {{.AppName}} </h2>
+                            <p style="margin: 0 0 8px 0; color: #555555;">
+                                <strong>Report Date:</strong> {{.ReportDate}}
+                            </p>
+                            <p style="margin: 0 0 8px 0; color: #555555;">
+                                <strong>Report Period:</strong> {{.ReportPeriod}}
+                            </p>
+                            <p style="margin: 0 0 8px 0; color: #555555;">
+                                <strong>Timezone:</strong> {{.Timezone}}
+                            </p>
+                            <p style="margin: 0 0 16px 0; color: #555555;">
+                                <strong>User Count:</strong> {{.UserCount}}
+                            </p>
+                            <p style="margin: 0 0 8px 0; color: #555555;">
+                                CSV attached: <strong>{{.CSVFilename}}</strong>
+                            </p>
+                            <p style="margin: 16px 0 0 0; font-size: 12px; color: #999999;">
+                                &copy; {{.Year}} {{.AppName}}. All rights reserved.
                             </p>
                         </td>
                     </tr>
@@ -125,24 +78,12 @@ const adminDigestCSVHTMLTemplate = `<!DOCTYPE html>
 </body>
 </html>`
 
-const adminDigestCSVTextTemplate = `{{.AppName}} Daily User Report
+const adminDigestCSVTextTemplate = `Daily User Report - {{.AppName}}
 
-Hello Admin,
+Report Date: {{.ReportDate}}
+Report Period: {{.ReportPeriod}}
+Timezone: {{.Timezone}}
+User Count: {{.UserCount}}
+CSV: {{.CSVFilename}}
 
-Here's your daily user registration report for {{.ReportDate}}.
-
-REPORT SUMMARY
----------------
-Period: {{.ReportPeriod}}
-New Users: {{.UserCount}}
-
-CSV ATTACHMENT
----------------
-A CSV file named "{{.CSVFilename}}" has been attached to this email containing detailed information about all new user registrations.
-
-You can open this file in Excel, Google Sheets, or any spreadsheet application to analyze the data.
-
-This report is generated automatically every day. If you have any questions about the data or need additional reports, please contact the development team.
-
-© {{.Year}} {{.AppName}}. All rights reserved.
-This is an automated daily report. Please do not reply to this email.`
+© {{.Year}} {{.AppName}}. All rights reserved.`

@@ -58,6 +58,7 @@ func (j AdminDigestCSVEmailJob) Execute() error {
 		CSVFilename:  attachment.Filename,
 		ReportDate:   time.Now().Format("January 2, 2006"),
 		ReportPeriod: "Last 24 hours",
+		Timezone:     time.Now().Location().String(),
 	}
 
 	htmlContent, textContent, err := templates.GetAdminDigestCSVEmailTemplate(emailData)

@@ -18,10 +18,24 @@ type userResponse struct {
 	Age         *int                 `json:"age,omitempty"`
 	Sex         *string              `json:"sex,omitempty"`
 	Role        *string              `json:"role,omitempty"`
+	PLevel      *string              `json:"plevel,omitempty"`
+	PLevelAt    *time.Time           `json:"plevel_computed_at,omitempty"`
 	CreatedAt   time.Time            `json:"created_at"`
 	UpdatedAt   time.Time            `json:"updated_at"`
 	LastLogin   *time.Time           `json:"last_login,omitempty"`
 	Preferences []preferenceResponse `json:"preferences"`
+}
+
+func getLatestSpiritualCheckupPLevel(userID string) (*string, *time.Time) {
+	surveyID, err := models.ResolveAlias("survey", "spiritual-checkup")
+	if err != nil {
+		return nil, nil
+	}
+	plevel, err := models.GetLatestUserPLevel(userID, surveyID)
+	if err != nil || plevel == nil {
+		return nil, nil
+	}
+	return &plevel.PLevel, &plevel.ComputedAt
 }
 
 // getUserByToken gets a user by token
@@ -73,6 +87,7 @@ func getAuthenticatedUser(c *gin.Context) {
 		UpdatedAt: user.UpdatedAt,
 		LastLogin: user.LastLogin,
 	}
+	resp.PLevel, resp.PLevelAt = getLatestSpiritualCheckupPLevel(userID)
 
 	// Attach user preferences as array of key-value pairs
 	if prefs, perr := models.ListUserPreferences(userID, 50); perr == nil {
@@ -128,6 +143,7 @@ func getUserByID(c *gin.Context) {
 		UpdatedAt: user.UpdatedAt,
 		LastLogin: user.LastLogin,
 	}
+	resp.PLevel, resp.PLevelAt = getLatestSpiritualCheckupPLevel(userID)
 
 	c.JSON(http.StatusOK, resp)
 }

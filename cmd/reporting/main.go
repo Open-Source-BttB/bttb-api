@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"database/sql"
 	"flag"
 	"fmt"
 	"log"
@@ -24,6 +23,9 @@ func main() {
 		log.Println("No .env file found")
 	}
 
+	db.InitDB()
+	defer db.DB.Close()
+
 	var (
 		startArg string
 		endArg   string
@@ -33,24 +35,19 @@ func main() {
 		output   string
 		emails   string
 		subject  string
+		showInfo bool
 	)
 
 	flag.StringVar(&startArg, "start", "", "Start time (RFC3339 or YYYY-MM-DD)")
 	flag.StringVar(&endArg, "end", "", "End time (RFC3339 or YYYY-MM-DD)")
 	flag.StringVar(&timezone, "timezone", "America/Chicago", "Timezone name (IANA)")
-	flag.StringVar(&metrics, "metrics", "user_profile,video_progress,user_ai_messages", "Comma-separated metric keys or 'all'")
+	flag.StringVar(&metrics, "metrics", "report_date,user_profile,video_progress,user_ai_messages,user_plevel", "Comma-separated metric keys or 'all'")
 	flag.StringVar(&columns, "columns", "", "Comma-separated column keys (optional)")
 	flag.StringVar(&output, "output", "", "Output file path (optional, defaults to stdout)")
 	flag.StringVar(&emails, "emails", "", "Comma-separated emails to send report (optional)")
 	flag.StringVar(&subject, "subject", "Reporting Export", "Email subject when using --emails")
+	flag.BoolVar(&showInfo, "report_info", false, "Print report period and columns")
 	flag.Parse()
-
-	conn, err := sql.Open("postgres", db.GetDbURL())
-	if err != nil {
-		exitWithError(fmt.Errorf("could not connect to database: %w", err))
-	}
-	defer conn.Close()
-	db.DB = conn
 
 	period, err := buildPeriod(startArg, endArg, timezone)
 	if err != nil {
@@ -73,7 +70,24 @@ func main() {
 		exitWithError(err)
 	}
 
-	exporter := exporters.NewCSVExporter()
+	if showInfo {
+		fmt.Printf("Report period: %s to %s (%s)\n",
+			period.Start.Format(time.RFC3339),
+			period.End.Format(time.RFC3339),
+			period.Timezone,
+		)
+		fmt.Printf("Report users: %d\n", len(users))
+		fmt.Println("Report columns:")
+		for _, col := range cols {
+			fmt.Printf("- %s (%s)\n", col.Label, col.Key)
+		}
+	}
+
+	loc, locErr := time.LoadLocation(period.Timezone)
+	if locErr != nil {
+		exitWithError(locErr)
+	}
+	exporter := exporters.NewCSVExporterWithLocation(loc)
 	data, err := exporter.Export(rows, cols)
 	if err != nil {
 		exitWithError(err)
