@@ -74,7 +74,7 @@ func (j DailyUserReportCSVEmailJob) Execute() error {
 
 	reportDate := time.Now().In(mustLoadLocation("America/Chicago")).Format("January 2, 2006")
 	attachment := EmailAttachment{
-		Filename:    fmt.Sprintf("daily_user_report_%s.csv", time.Now().Format("2006-01-02")),
+		Filename:    fmt.Sprintf("daily_user_report_%s.csv", time.Now().Format("01_02_2006")),
 		Content:     csvContent,
 		ContentType: "text/csv",
 	}
