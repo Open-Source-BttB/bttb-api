@@ -10,7 +10,7 @@ type Job interface {
 }
 
 // Global job queue channel
-var JobQueue = make(chan Job, 100)
+var JobQueue = make(chan Job, 500)
 
 // ProcessJobs processes jobs from the queue
 // Supports different job types: EmailJob, NotificationJob, etc.
