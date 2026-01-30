@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"log"
 	"strconv"
+	"strings"
 )
 
 // BuildConversationInstructions constructs system instructions for a model based on
@@ -22,58 +23,84 @@ func BuildConversationInstructions(userID string, conversation *models.ChatConve
 	}
 	systemPrompt := templates.CombineRules(basePersonality, templates.FormattingRules)
 
-	// Add user information (first name, last name, age, sex)
+	// Build user information (name, age, sex)
+	userInfoLines := []string{}
 	if user, err := models.GetUserById(userID); err == nil && user != nil {
-		userInfoPrompt := "\n\nUser Information:"
 		if user.FirstName != "" || user.LastName != "" {
-			userInfoPrompt += "\nName: " + user.FirstName
-			if user.LastName != "" {
-				userInfoPrompt += " " + user.LastName
+			fullName := strings.TrimSpace(strings.TrimSpace(user.FirstName + " " + user.LastName))
+			if fullName != "" {
+				userInfoLines = append(userInfoLines, "Name: "+fullName)
 			}
 		}
 		if user.Age != nil {
-			userInfoPrompt += "\nAge: " + strconv.Itoa(*user.Age)
+			userInfoLines = append(userInfoLines, "Age: "+strconv.Itoa(*user.Age))
 		}
 		if user.Sex != nil && *user.Sex != "" {
-			userInfoPrompt += "\nSex: " + *user.Sex
+			userInfoLines = append(userInfoLines, "Sex: "+*user.Sex)
 		}
-		systemPrompt += userInfoPrompt
-	}
-
-	// Add spiritual-checkup survey data
-	if surveyData, err := models.GetSurveyQuestionsAndAnswersByAlias(userID, "spiritual-checkup"); err == nil && len(surveyData) > 0 {
-		surveyPrompt := "\n\nUser took the following survey and here are their answers:"
-		for _, qa := range surveyData {
-			surveyPrompt += "\nQ: " + qa.Question + "\nA: " + qa.AnswerText
-		}
-		systemPrompt += surveyPrompt
 	}
 
 	// Append compiled knowledge if present; refresh asynchronously if stale
 	knowledgeTTL := utils.GetEnvAsInt("AGENT_KNOWLEDGE_TTL_DAYS", 1)
-	if ak, err := models.GetAgentKnowledge(conversation.AgentID, userID); err == nil && ak != nil {
-		systemPrompt = systemPrompt + "\n\n" + "This is what do you know about the user:\n" + ak.CompiledHistory
+	var knowledgeSections []string
+
+	if len(userInfoLines) > 0 {
+		knowledgeSections = append(knowledgeSections, "##User information:\n"+strings.Join(userInfoLines, "\n"))
+	}
+
+	ak, err := models.GetAgentKnowledge(conversation.AgentID, userID)
+	hasCompiled := err == nil && ak != nil
+	if hasCompiled {
+		if s := strings.TrimSpace(ak.CompiledHistory); s != "" {
+			knowledgeSections = append(knowledgeSections, "##Summarized history of the user:\n"+s)
+		}
+
+		if userMems, err := models.ListUserMemories(userID, &conversation.AgentID, 200, &ak.UpdatedAt, nil); err == nil && len(userMems) > 0 {
+			recentMemories := make([]string, 0, len(userMems))
+			for _, m := range userMems {
+				if mem := strings.TrimSpace(m.Memory); mem != "" {
+					recentMemories = append(recentMemories, "- "+mem)
+				}
+			}
+			if len(recentMemories) > 0 {
+				knowledgeSections = append(knowledgeSections, "##Recent memories (not yet summarized):\n"+strings.Join(recentMemories, "\n"))
+			}
+		}
 		if !models.IsAgentKnowledgeFresh(ak, knowledgeTTL) {
 			jobs.EnqueueCompileAgentKnowledge(userID, conversation.AgentID)
 		}
 	} else {
-		// If no compiled knowledge yet, enqueue a job to build it
+		// log error if relevant, but don't spam for sql.ErrNoRows
 		if err != nil && err != sql.ErrNoRows {
 			log.Printf("GetAgentKnowledge error: %v", err)
 		}
 		jobs.EnqueueCompileAgentKnowledge(userID, conversation.AgentID)
 
-		memoriesPrompt := ""
-		if userMems, err := models.ListUserMemories(userID, 100, conversation.AgentID); err == nil && userMems != nil && len(userMems) > 0 {
+		if userMems, err := models.ListUserMemories(userID, &conversation.AgentID, 100, nil, nil); err == nil && len(userMems) > 0 {
+			memStrings := make([]string, 0, len(userMems))
 			for _, m := range userMems {
-				if m.Memory != "" {
-					memoriesPrompt = memoriesPrompt + "\n- " + m.Memory
+				memText := strings.TrimSpace(m.Memory)
+				if memText != "" {
+					memStrings = append(memStrings, "- "+memText)
 				}
 			}
-			if memoriesPrompt != "" {
-				systemPrompt = systemPrompt + "\n\n" + "This is what do you know about the user:\n" + memoriesPrompt
+			if len(memStrings) > 0 {
+				knowledgeSections = append(knowledgeSections, "##User memories:\n"+strings.Join(memStrings, "\n"))
 			}
 		}
+	}
+
+	if len(knowledgeSections) > 0 {
+		systemPrompt = systemPrompt + "\n\n" + "#This is what we know about the user in this conversation:\n" + strings.Join(knowledgeSections, "\n\n")
+	}
+
+	// Add spiritual-checkup survey data
+	if surveyData, err := models.GetSurveyQuestionsAndAnswersByAlias(userID, "spiritual-checkup"); err == nil && len(surveyData) > 0 {
+		surveyPrompt := "\n\n#User took the following survey and here are the user's answers:"
+		for _, qa := range surveyData {
+			surveyPrompt += "\nQ: " + qa.Question + "\nA: " + qa.AnswerText
+		}
+		systemPrompt += surveyPrompt
 	}
 
 	// Add workout context from conversation metadata
@@ -87,7 +114,7 @@ func BuildConversationInstructions(userID string, conversation *models.ChatConve
 		if err := json.Unmarshal(conversation.Metadata, &meta); err == nil {
 			if len(meta.Workout.SelectedYouTubeIDs) > 0 {
 				if videos, err := models.ListWytVideosByYouTubeIDs(meta.Workout.SelectedYouTubeIDs); err == nil && len(videos) > 0 {
-					workoutPrompt := "\n\nThe videos user recently viewed in the workout:\n"
+					workoutPrompt := "\n\n#The videos user just viewed in the workout:\n"
 					for _, v := range videos {
 						workoutPrompt += "- [" + v.YtID + "] " + v.Title
 						if v.Description != "" {

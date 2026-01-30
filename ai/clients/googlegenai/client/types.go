@@ -10,7 +10,9 @@ type ChatRequest struct {
 	Temperature     *float64
 	TopP            *float64
 	MaxOutputTokens *int64
-	ReasoningEffort *string // Maps to Gemini thinking configuration
+	Thinking        *bool
+	ThinkingBudget  *int64
+	ThinkingLevel   *string
 }
 
 // ChatResponse represents a response from the chat endpoint

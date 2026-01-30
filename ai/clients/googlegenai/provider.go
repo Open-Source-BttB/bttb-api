@@ -73,7 +73,9 @@ func (p *Provider) Generate(ctx context.Context, opts *core.GenerateOptions) (*c
 		Messages:        opts.Messages,
 		Tools:           opts.Tools,
 		Temperature:     opts.Temperature,
-		ReasoningEffort: opts.ReasoningEffort,
+		Thinking:        opts.Thinking,
+		ThinkingBudget:  opts.ThinkingBudget,
+		ThinkingLevel:   opts.ThinkingLevel,
 		MaxOutputTokens: opts.MaxOutputTokens,
 		TopP:            opts.TopP,
 	})
@@ -100,7 +102,9 @@ func (p *Provider) GenerateStream(ctx context.Context, opts *core.GenerateOption
 		Messages:        opts.Messages,
 		Tools:           opts.Tools,
 		Temperature:     opts.Temperature,
-		ReasoningEffort: opts.ReasoningEffort,
+		Thinking:        opts.Thinking,
+		ThinkingBudget:  opts.ThinkingBudget,
+		ThinkingLevel:   opts.ThinkingLevel,
 		MaxOutputTokens: opts.MaxOutputTokens,
 		TopP:            opts.TopP,
 	})

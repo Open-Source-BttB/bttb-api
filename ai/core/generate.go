@@ -18,6 +18,11 @@ type GenerateOptions struct {
 	// Nucleus sampling parameter
 	TopP *float64
 
+	// Gemini thinking options
+	Thinking       *bool
+	ThinkingBudget *int64
+	ThinkingLevel  *string
+
 	// Sequences that will stop generation
 	StopSequences []string
 }

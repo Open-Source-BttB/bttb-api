@@ -112,7 +112,8 @@ Now you can run all seeds or only users:
 
 ```bash
 go run ./db/seed       # all registered seeds
-go run db/seed/main.go -only=users
+go run ./db/seed -only=users
+go run ./db/seed -only=ais
 ```
 
 ### Surveys Feature

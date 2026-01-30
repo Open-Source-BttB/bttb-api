@@ -91,7 +91,7 @@ func CreateOrUpdateAIModelConfig(in CreateAIModelConfigInput) (*AIModelConfig, e
 func GetPlatformDefaultConfig() (*AIModelConfigWithModel, error) {
 	row := db.DB.QueryRow(`
 		SELECT c.id, c.ai_model_id, c.agent_id, c.name, c.parameters, c.is_active, c.created_at, c.updated_at,
-		       m.id, m.ai_provider_id, m.model_name, m.model_id, m.description, m.config_params, m.is_active, m.is_enabled, m.created_at, m.updated_at,
+		       m.id, m.ai_provider_id, m.model_name, m.model_id, m.description, m.config_params, m.override_parameters, m.is_active, m.is_enabled, m.created_at, m.updated_at,
 		       p.provider_name
 		FROM ai_model_configs c
 		JOIN ai_models m ON m.id = c.ai_model_id
@@ -109,7 +109,7 @@ func GetPlatformDefaultConfig() (*AIModelConfigWithModel, error) {
 func GetActiveConfigForAgent(agentID string) (*AIModelConfigWithModel, error) {
 	row := db.DB.QueryRow(`
         SELECT c.id, c.ai_model_id, c.agent_id, c.name, c.parameters, c.is_active, c.created_at, c.updated_at,
-               m.id, m.ai_provider_id, m.model_name, m.model_id, m.description, m.config_params, m.is_active, m.is_enabled, m.created_at, m.updated_at,
+               m.id, m.ai_provider_id, m.model_name, m.model_id, m.description, m.config_params, m.override_parameters, m.is_active, m.is_enabled, m.created_at, m.updated_at,
                p.provider_name
         FROM ai_model_configs c
         JOIN ai_models m ON m.id = c.ai_model_id
@@ -303,9 +303,10 @@ func scanAIModelConfigWithModel(row *sql.Row) (*AIModelConfigWithModel, error) {
 	var params string
 	var desc sql.NullString
 	var cfg []string
+	var overrideParams string
 	if err := row.Scan(
 		&c.ID, &c.AIModelID, &agent, &name, &params, &c.IsActive, &c.CreatedAt, &c.UpdatedAt,
-		&c.Model.ID, &c.Model.AIProviderID, &c.Model.ModelName, &c.Model.ModelID, &desc, pq.Array(&cfg), &c.Model.IsActive, &c.Model.IsEnabled, &c.Model.CreatedAt, &c.Model.UpdatedAt,
+		&c.Model.ID, &c.Model.AIProviderID, &c.Model.ModelName, &c.Model.ModelID, &desc, pq.Array(&cfg), &overrideParams, &c.Model.IsActive, &c.Model.IsEnabled, &c.Model.CreatedAt, &c.Model.UpdatedAt,
 		&c.Model.ProviderName,
 	); err != nil {
 		return nil, err
@@ -329,6 +330,9 @@ func scanAIModelConfigWithModel(row *sql.Row) (*AIModelConfigWithModel, error) {
 		c.Model.ConfigParams = []string{}
 	} else {
 		c.Model.ConfigParams = cfg
+	}
+	if overrideParams != "" {
+		c.Model.OverrideParameters = json.RawMessage(overrideParams)
 	}
 	return &c, nil
 }

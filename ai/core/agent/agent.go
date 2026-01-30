@@ -375,7 +375,22 @@ func (a *Agent) RunStream(ctx context.Context, opts ...RunOptionFunc) *StreamRun
 						continue
 					}
 					if msg != nil {
-						localMessage = msg
+						if localMessage == nil {
+							localMessage = msg
+						} else {
+							if msg.Content != "" {
+								localMessage.Content += msg.Content
+							}
+							if len(msg.ToolCalls) > 0 {
+								if localMessage.ToolCalls == nil {
+									localMessage.ToolCalls = make([]*core.ToolCall, 0, len(msg.ToolCalls))
+								}
+								localMessage.ToolCalls = append(localMessage.ToolCalls, msg.ToolCalls...)
+							}
+							if msg.Role != "" {
+								localMessage.Role = msg.Role
+							}
+						}
 					}
 
 				case part, ok := <-partChan:
@@ -526,6 +541,12 @@ func (a *Agent) RunStream(ctx context.Context, opts ...RunOptionFunc) *StreamRun
 				return
 			}
 
+			// Safety stop: avoid looping when the round yields no content or tool calls.
+			if localMessage == nil || (localMessage.Content == "" && len(localMessage.ToolCalls) == 0) {
+				a.logger.V(1).Info("no content or tool calls received; stopping to avoid loop")
+				return
+			}
+
 			// Check stop condition
 			if runOpts.StopCondition(agg) {
 				// The loop stops here if the externally provided "stop condition" function returns true for this run.
@@ -547,7 +568,7 @@ func (a *Agent) RunStream(ctx context.Context, opts ...RunOptionFunc) *StreamRun
 			// 4. --- KEY RECURSIVE TOOL CALL SECTION ---
 			// If respMessage contains tool calls, execute tools and add results to memory.
 			// The outer `for` loop continues ONLY IF there are pending tool calls, otherwise it will hit a return via the above stop checks.
-			if localMessage != nil && len(localMessage.ToolCalls) > 0 {
+			if len(localMessage.ToolCalls) > 0 {
 				toolResponses := a.executeToolCallsParallel(ctx, localMessage.ToolCalls)
 				// Add toolResponses to aggregator and memory
 				agg.Push(&core.Message{
@@ -615,8 +636,32 @@ func (a *Agent) SendMessageStream(ctx context.Context, m []*core.Message) (
 	}
 	a.applyOptionalParams(genOpts)
 
-	a.logger.V(1).Info("sending message with generate options", "genOpts", genOpts)
+	a.logger.V(1).Info("sending message with generate options",
+		"messages", len(genOpts.Messages),
+		"tools", toolNames(genOpts.Tools),
+		"temperature", genOpts.Temperature,
+		"top_p", genOpts.TopP,
+		"max_output_tokens", genOpts.MaxOutputTokens,
+		"reasoning_effort", genOpts.ReasoningEffort,
+		"thinking", genOpts.Thinking,
+		"thinking_budget", genOpts.ThinkingBudget,
+		"thinking_level", genOpts.ThinkingLevel,
+	)
 	return a.provider.GenerateStream(ctx, genOpts)
+}
+
+func toolNames(tools []*core.Tool) []string {
+	if len(tools) == 0 {
+		return nil
+	}
+	names := make([]string, 0, len(tools))
+	for _, tool := range tools {
+		if tool == nil || tool.Name == "" {
+			continue
+		}
+		names = append(names, tool.Name)
+	}
+	return names
 }
 
 // applyOptionalParams safely extracts optional generation parameters from a.parameters
@@ -685,6 +730,52 @@ func (a *Agent) applyOptionalParams(genOpts *core.GenerateOptions) {
 		case string:
 			val := t
 			genOpts.ReasoningEffort = &val
+		}
+	}
+	// thinking
+	if v, ok := a.parameters["thinking"]; ok && v != nil {
+		switch t := v.(type) {
+		case *bool:
+			genOpts.Thinking = t
+		case bool:
+			val := t
+			genOpts.Thinking = &val
+		}
+	}
+	// thinking_budget
+	if v, ok := a.parameters["thinking_budget"]; ok && v != nil {
+		switch t := v.(type) {
+		case *int64:
+			genOpts.ThinkingBudget = t
+		case int64:
+			val := t
+			genOpts.ThinkingBudget = &val
+		case *int:
+			if t != nil {
+				val := int64(*t)
+				genOpts.ThinkingBudget = &val
+			}
+		case int:
+			val := int64(t)
+			genOpts.ThinkingBudget = &val
+		case *float64:
+			if t != nil {
+				val := int64(*t)
+				genOpts.ThinkingBudget = &val
+			}
+		case float64:
+			val := int64(t)
+			genOpts.ThinkingBudget = &val
+		}
+	}
+	// thinking_level
+	if v, ok := a.parameters["thinking_level"]; ok && v != nil {
+		switch t := v.(type) {
+		case *string:
+			genOpts.ThinkingLevel = t
+		case string:
+			val := t
+			genOpts.ThinkingLevel = &val
 		}
 	}
 	// top_p

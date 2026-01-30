@@ -117,6 +117,9 @@ type ToolCall struct {
 
 	// Structured arguments
 	Arguments json.RawMessage
+
+	// Opaque signature for Gemini tool calls.
+	ThoughtSignature []byte
 }
 
 // ToolResult contains the output of a tool execution

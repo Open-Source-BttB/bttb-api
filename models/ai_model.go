@@ -3,6 +3,7 @@ package models
 import (
 	"bttb/db"
 	"database/sql"
+	"encoding/json"
 	"strconv"
 	"strings"
 	"time"
@@ -17,6 +18,7 @@ type AIModel struct {
 	ModelID      string    `json:"model_id"`
 	Description  *string   `json:"description,omitempty"`
 	ConfigParams []string  `json:"config_params"`
+	OverrideParameters json.RawMessage `json:"override_parameters,omitempty"`
 	IsActive     bool      `json:"is_active"`
 	IsEnabled    bool      `json:"is_enabled"`
 	CreatedAt    time.Time `json:"created_at"`
@@ -33,7 +35,7 @@ func ListAIModels(providerID *int, providerName *string) ([]AIModelWithProvider,
 	var err error
 	if providerID != nil {
 		rows, err = db.DB.Query(`
-			SELECT m.id, m.ai_provider_id, m.model_name, m.model_id, m.description, m.config_params,
+			SELECT m.id, m.ai_provider_id, m.model_name, m.model_id, m.description, m.config_params, m.override_parameters,
 			       m.is_active, m.is_enabled, m.created_at, m.updated_at,
 			       p.provider_name
 			FROM ai_models m
@@ -43,7 +45,7 @@ func ListAIModels(providerID *int, providerName *string) ([]AIModelWithProvider,
 		`, *providerID)
 	} else if providerName != nil && strings.TrimSpace(*providerName) != "" {
 		rows, err = db.DB.Query(`
-			SELECT m.id, m.ai_provider_id, m.model_name, m.model_id, m.description, m.config_params,
+			SELECT m.id, m.ai_provider_id, m.model_name, m.model_id, m.description, m.config_params, m.override_parameters,
 			       m.is_active, m.is_enabled, m.created_at, m.updated_at,
 			       p.provider_name
 			FROM ai_models m
@@ -53,7 +55,7 @@ func ListAIModels(providerID *int, providerName *string) ([]AIModelWithProvider,
 		`, *providerName)
 	} else {
 		rows, err = db.DB.Query(`
-			SELECT m.id, m.ai_provider_id, m.model_name, m.model_id, m.description, m.config_params,
+			SELECT m.id, m.ai_provider_id, m.model_name, m.model_id, m.description, m.config_params, m.override_parameters,
 			       m.is_active, m.is_enabled, m.created_at, m.updated_at,
 			       p.provider_name
 			FROM ai_models m
@@ -71,7 +73,8 @@ func ListAIModels(providerID *int, providerName *string) ([]AIModelWithProvider,
 		var m AIModelWithProvider
 		var desc sql.NullString
 		var cfg []string
-		if err := rows.Scan(&m.ID, &m.AIProviderID, &m.ModelName, &m.ModelID, &desc, pq.Array(&cfg), &m.IsActive, &m.IsEnabled, &m.CreatedAt, &m.UpdatedAt, &m.ProviderName); err != nil {
+		var overrideParams string
+		if err := rows.Scan(&m.ID, &m.AIProviderID, &m.ModelName, &m.ModelID, &desc, pq.Array(&cfg), &overrideParams, &m.IsActive, &m.IsEnabled, &m.CreatedAt, &m.UpdatedAt, &m.ProviderName); err != nil {
 			return nil, err
 		}
 		if desc.Valid {
@@ -83,6 +86,9 @@ func ListAIModels(providerID *int, providerName *string) ([]AIModelWithProvider,
 		} else {
 			m.ConfigParams = cfg
 		}
+		if overrideParams != "" {
+			m.OverrideParameters = json.RawMessage(overrideParams)
+		}
 		list = append(list, m)
 	}
 	return list, nil
@@ -90,7 +96,7 @@ func ListAIModels(providerID *int, providerName *string) ([]AIModelWithProvider,
 
 func GetAIModelByID(id int) (*AIModelWithProvider, error) {
 	row := db.DB.QueryRow(`
-		SELECT m.id, m.ai_provider_id, m.model_name, m.model_id, m.description, m.config_params,
+		SELECT m.id, m.ai_provider_id, m.model_name, m.model_id, m.description, m.config_params, m.override_parameters,
 		       m.is_active, m.is_enabled, m.created_at, m.updated_at,
 		       p.provider_name
 		FROM ai_models m
@@ -102,7 +108,7 @@ func GetAIModelByID(id int) (*AIModelWithProvider, error) {
 
 func GetAIModelByModelID(modelID string) (*AIModelWithProvider, error) {
 	row := db.DB.QueryRow(`
-		SELECT m.id, m.ai_provider_id, m.model_name, m.model_id, m.description, m.config_params,
+		SELECT m.id, m.ai_provider_id, m.model_name, m.model_id, m.description, m.config_params, m.override_parameters,
 		       m.is_active, m.is_enabled, m.created_at, m.updated_at,
 		       p.provider_name
 		FROM ai_models m
@@ -116,7 +122,8 @@ func scanAIModelWithProvider(row *sql.Row) (*AIModelWithProvider, error) {
 	var m AIModelWithProvider
 	var desc sql.NullString
 	var cfg []string
-	if err := row.Scan(&m.ID, &m.AIProviderID, &m.ModelName, &m.ModelID, &desc, pq.Array(&cfg), &m.IsActive, &m.IsEnabled, &m.CreatedAt, &m.UpdatedAt, &m.ProviderName); err != nil {
+	var overrideParams string
+	if err := row.Scan(&m.ID, &m.AIProviderID, &m.ModelName, &m.ModelID, &desc, pq.Array(&cfg), &overrideParams, &m.IsActive, &m.IsEnabled, &m.CreatedAt, &m.UpdatedAt, &m.ProviderName); err != nil {
 		return nil, err
 	}
 	if desc.Valid {
@@ -127,6 +134,9 @@ func scanAIModelWithProvider(row *sql.Row) (*AIModelWithProvider, error) {
 		m.ConfigParams = []string{}
 	} else {
 		m.ConfigParams = cfg
+	}
+	if overrideParams != "" {
+		m.OverrideParameters = json.RawMessage(overrideParams)
 	}
 	return &m, nil
 }

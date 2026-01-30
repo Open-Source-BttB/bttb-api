@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
+	"sync/atomic"
 	"time"
 
 	"bttb/ai/clients/googlespeech"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/gorilla/websocket"
+	"google.golang.org/grpc/status"
 )
 
 // WebSocket upgrader with reasonable defaults
@@ -39,11 +41,16 @@ type transcriptData struct {
 
 // errorData represents an error payload
 type errorData struct {
-	Message string `json:"message"`
+	Message        string `json:"message"`
+	Code           string `json:"code,omitempty"`
+	RawMessage     string `json:"raw_message,omitempty"`
+	Model          string `json:"model,omitempty"`
+	Language       string `json:"language,omitempty"`
+	LastAudioBytes int64  `json:"last_audio_bytes,omitempty"`
 }
 
 // streamSpeechToTextWS handles WebSocket connections for real-time speech-to-text
-// using Google Cloud Speech-to-Text V2 with auto-reconnecting streams
+// using Google Cloud Speech-to-Text V2 with a single streaming session
 func streamSpeechToTextWS(c *gin.Context) {
 	log.Printf("[WS] New WebSocket connection request")
 
@@ -87,7 +94,7 @@ func streamSpeechToTextWS(c *gin.Context) {
 	speechClient, err := googlespeech.NewClient(ctx, projectID)
 	if err != nil {
 		log.Printf("Failed to create speech client: %v", err)
-		sendWSError(conn, "Failed to initialize speech service")
+		sendWSError(conn, errorData{Message: "Failed to initialize speech service"})
 		return
 	}
 	defer speechClient.Close()
@@ -114,11 +121,11 @@ func streamSpeechToTextWS(c *gin.Context) {
 		EnableVoiceActivityEvents: false, // Disable to reduce premature closure
 	}
 
-	// Start auto-reconnecting streaming session
-	session, err := speechClient.NewReconnectingSession(ctx, config)
+	// Start single streaming session (no reconnect)
+	session, err := speechClient.NewStreamingSession(ctx, config)
 	if err != nil {
 		log.Printf("Failed to start streaming session: %v", err)
-		sendWSError(conn, "Failed to start transcription session")
+		sendWSError(conn, errorData{Message: "Failed to start transcription session"})
 		return
 	}
 	defer session.Close()
@@ -128,6 +135,7 @@ func streamSpeechToTextWS(c *gin.Context) {
 
 	// Channel to signal WebSocket read loop completion
 	readDone := make(chan struct{})
+	var lastAudioBytes atomic.Int64
 
 	// Goroutine to read audio from WebSocket and send to Speech API
 	go func() {
@@ -160,12 +168,14 @@ func streamSpeechToTextWS(c *gin.Context) {
 				switch messageType {
 				case websocket.BinaryMessage:
 					audioChunkCount++
+					lastAudioBytes.Store(int64(len(message)))
 					if audioChunkCount%50 == 0 {
 						log.Printf("[WS] Audio reader: received %d audio chunks from browser", audioChunkCount)
 					}
 					if err := session.SendAudio(message); err != nil {
 						log.Printf("[WS] Audio reader: failed to send audio to session: %v", err)
-						// Don't cancel - the reconnecting session will handle it
+						cancel()
+						return
 					}
 				case websocket.TextMessage:
 					// Handle control messages if needed
@@ -197,41 +207,41 @@ func streamSpeechToTextWS(c *gin.Context) {
 			log.Printf("[WS] Main loop: readDone signaled (WebSocket closed), exiting")
 			return
 
-		case event, ok := <-session.Events():
+		case transcript, ok := <-session.Results():
 			if !ok {
-				// Events channel closed, session ended
-				log.Printf("[WS] Main loop: Events channel closed, exiting")
+				log.Printf("[WS] Main loop: results channel closed, exiting")
 				return
 			}
 
-			switch event.Type {
-			case "transcript":
-				if event.Transcript != nil {
-					data := transcriptData{
-						Text:      event.Transcript.Text,
-						IsFinal:   event.Transcript.IsFinal,
-						Stability: event.Transcript.Stability,
-					}
-					eventType := "transcript"
-					if event.Transcript.IsFinal {
-						eventType = "final"
-					}
-					log.Printf("[WS] Main loop: sending %s event: %q", eventType, event.Transcript.Text)
-					sendWSMessage(conn, eventType, data)
-				}
-
-			case "stream_ended":
-				// Stream reconnecting - tell client to restart MediaRecorder
-				// This is necessary because WebM/Opus has headers that need to be resent
-				log.Printf("[WS] Main loop: stream_ended event received, Google stream closed, telling browser to restart recorder")
-				sendWSMessage(conn, "restart_recorder", map[string]string{"reason": "stream_reconnected"})
-
-			case "error":
-				if event.Error != nil {
-					log.Printf("[WS] Main loop: error event received: %v", event.Error)
-					sendWSError(conn, event.Error.Error())
-				}
+			data := transcriptData{
+				Text:      transcript.Text,
+				IsFinal:   transcript.IsFinal,
+				Stability: transcript.Stability,
 			}
+			eventType := "transcript"
+			if transcript.IsFinal {
+				eventType = "final"
+			}
+			log.Printf("[WS] Main loop: sending %s event: %q", eventType, transcript.Text)
+			sendWSMessage(conn, eventType, data)
+
+		case err := <-session.Errors():
+			if err != nil {
+				log.Printf("[WS] Main loop: error received: %v", err)
+				code := ""
+				if st, ok := status.FromError(err); ok {
+					code = st.Code().String()
+				}
+				sendWSError(conn, errorData{
+					Message:        "Speech stream error",
+					Code:           code,
+					RawMessage:     err.Error(),
+					Model:          model,
+					Language:       language,
+					LastAudioBytes: lastAudioBytes.Load(),
+				})
+			}
+			return
 		}
 	}
 }
@@ -254,6 +264,6 @@ func sendWSMessage(conn *websocket.Conn, event string, data interface{}) {
 }
 
 // sendWSError sends an error message over WebSocket
-func sendWSError(conn *websocket.Conn, message string) {
-	sendWSMessage(conn, "error", errorData{Message: message})
+func sendWSError(conn *websocket.Conn, data errorData) {
+	sendWSMessage(conn, "error", data)
 }

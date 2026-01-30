@@ -25,6 +25,7 @@ type modelSeed struct {
 	Description  string          `json:"description"`
 	ConfigParams []string        `json:"config_params"`
 	Parameters   json.RawMessage `json:"parameters"`
+	OverrideParameters json.RawMessage `json:"override_parameters"`
 	IsActive     *bool           `json:"is_active"`
 	IsEnabled    *bool           `json:"is_enabled"`
 }
@@ -162,17 +163,18 @@ func upsertModel(tx *sql.Tx, providerID int, m *modelSeed, paramNames []string) 
 
 	var modelID int
 	if err := tx.QueryRow(`
-        INSERT INTO ai_models (ai_provider_id, model_name, model_id, description, is_active, is_enabled, config_params)
-        VALUES ($1, $2, $3, $4, $5, $6, $7)
+        INSERT INTO ai_models (ai_provider_id, model_name, model_id, description, is_active, is_enabled, config_params, override_parameters)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, COALESCE($8::jsonb, '{}'::jsonb))
         ON CONFLICT (model_id) DO UPDATE
             SET model_name = EXCLUDED.model_name,
                 description = EXCLUDED.description,
                 is_active = EXCLUDED.is_active,
                 is_enabled = EXCLUDED.is_enabled,
                 config_params = EXCLUDED.config_params,
+                override_parameters = EXCLUDED.override_parameters,
                 updated_at = NOW()
         RETURNING id
-    `, providerID, m.ModelName, m.ModelID, m.Description, isActive, isEnabled, pq.Array(effectiveConfigParams)).Scan(&modelID); err != nil {
+    `, providerID, m.ModelName, m.ModelID, m.Description, isActive, isEnabled, pq.Array(effectiveConfigParams), nullIfEmptyJSON(m.OverrideParameters)).Scan(&modelID); err != nil {
 		return err
 	}
 

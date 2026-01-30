@@ -1,6 +1,9 @@
 package client
 
 import (
+	"encoding/json"
+	"fmt"
+	"log"
 	"strings"
 
 	"bttb/ai/core"
@@ -13,9 +16,22 @@ import (
 type GeminiStreamAcc struct {
 	// Text accumulation
 	textBuilder strings.Builder
+	// Thought/summary accumulation
+	thoughtBuilder strings.Builder
 
 	// Completion flags
 	finished bool
+
+	// Tracks how much text has already been emitted as deltas
+	lastEmittedLen int
+	// Tracks how much thought text has already been emitted as deltas
+	lastThoughtEmittedLen int
+
+	// Accumulated function calls
+	toolCalls []*core.ToolCall
+
+	// Fallback counter for tool calls without IDs
+	nextToolCallID int
 }
 
 // NewGeminiStreamAcc creates a new accumulator instance
@@ -34,9 +50,48 @@ func (acc *GeminiStreamAcc) Add(chunk *genai.GenerateContentResponse) {
 		return
 	}
 
-	// For now, accumulate any text content
-	// TODO: Implement proper part type handling
-	acc.textBuilder.WriteString(chunk.Text())
+	for _, part := range candidate.Content.Parts {
+		if part == nil {
+			continue
+		}
+		// For readable logging, pretty-print the part as JSON if possible, fallback to %+v
+		func() {
+			b, err := json.MarshalIndent(part, "", "  ")
+			if err == nil {
+				log.Println("GEMINI:: part", string(b))
+			} else {
+				log.Printf("GEMINI:: part (fallback) %+v\n", part)
+			}
+		}()
+		if part.FunctionCall != nil {
+			call := part.FunctionCall
+			args, err := json.Marshal(call.Args)
+			if err != nil {
+				args = nil
+			}
+			callID := call.ID
+			if callID == "" {
+				callID = fmt.Sprintf("gemini_call_%d", acc.nextToolCallID)
+				acc.nextToolCallID++
+			}
+			acc.toolCalls = append(acc.toolCalls, &core.ToolCall{
+				ID:               callID,
+				CallID:           callID,
+				Name:             call.Name,
+				Arguments:        json.RawMessage(args),
+				ThoughtSignature: part.ThoughtSignature,
+			})
+			continue
+		}
+		if part.Text == "" {
+			continue
+		}
+		if part.Thought {
+			acc.thoughtBuilder.WriteString(part.Text)
+			continue
+		}
+		acc.textBuilder.WriteString(part.Text)
+	}
 
 	// Check if this is the final chunk
 	if candidate.FinishReason != "" {
@@ -49,14 +104,31 @@ func (acc *GeminiStreamAcc) JustFinishedContent() (string, bool) {
 	if acc.finished && acc.textBuilder.Len() > 0 {
 		content := acc.textBuilder.String()
 		acc.textBuilder.Reset()
+		acc.lastEmittedLen = 0
 		return content, true
 	}
 	return "", false
 }
 
-// GetAllToolCalls returns all accumulated function calls (empty for now)
+// JustFinishedThoughtSummary returns accumulated thought text if complete.
+func (acc *GeminiStreamAcc) JustFinishedThoughtSummary() (string, bool) {
+	if acc.finished && acc.thoughtBuilder.Len() > 0 {
+		content := acc.thoughtBuilder.String()
+		acc.thoughtBuilder.Reset()
+		acc.lastThoughtEmittedLen = 0
+		return content, true
+	}
+	return "", false
+}
+
+// GetAllToolCalls returns all accumulated function calls.
 func (acc *GeminiStreamAcc) GetAllToolCalls() []*core.ToolCall {
-	return nil // TODO: Implement when function calls are supported
+	if len(acc.toolCalls) == 0 {
+		return nil
+	}
+	toolCalls := acc.toolCalls
+	acc.toolCalls = nil
+	return toolCalls
 }
 
 // IsFinished returns whether the stream has completed
@@ -64,7 +136,24 @@ func (acc *GeminiStreamAcc) IsFinished() bool {
 	return acc.finished
 }
 
-// GetCurrentText returns the currently accumulated text (for partial updates)
-func (acc *GeminiStreamAcc) GetCurrentText() string {
-	return acc.textBuilder.String()
+// GetDelta returns only the newly accumulated text since last call.
+func (acc *GeminiStreamAcc) GetDelta() string {
+	current := acc.textBuilder.String()
+	if acc.lastEmittedLen >= len(current) {
+		return ""
+	}
+	delta := current[acc.lastEmittedLen:]
+	acc.lastEmittedLen = len(current)
+	return delta
+}
+
+// GetThoughtDelta returns only the newly accumulated thought text since last call.
+func (acc *GeminiStreamAcc) GetThoughtDelta() string {
+	current := acc.thoughtBuilder.String()
+	if acc.lastThoughtEmittedLen >= len(current) {
+		return ""
+	}
+	delta := current[acc.lastThoughtEmittedLen:]
+	acc.lastThoughtEmittedLen = len(current)
+	return delta
 }

@@ -227,33 +227,49 @@ func GetMemoryByID(memoryID int64, userID string) (*Memory, error) {
 }
 
 // ListUserMemories returns the last N memories for a given user_id.
-// If agentID is provided (non-empty), it includes records where agent_id matches
+// If after is provided, returns the last N memories created after that time.
+// If before is provided, returns the last N memories created before that time.
+// If agentID is provided (non-nil), it includes records where agent_id matches
 // or is NULL (user-level memories). Otherwise it returns all user memories.
-func ListUserMemories(userID string, limit int, agentID string) ([]Memory, error) {
+func ListUserMemories(userID string, agentID *string, limit int, after *time.Time, before *time.Time) ([]Memory, error) {
 	if limit <= 0 {
-		limit = 10
+		limit = 50
+	}
+	if limit > 200 {
+		limit = 200
 	}
 
 	var rows *sql.Rows
 	var err error
 
-	if agentID != "" {
-		rows, err = db.DB.Query(`
-            SELECT id, user_id, agent_id, conversation_id, memory, created_at, updated_at
-            FROM memories
-            WHERE user_id = $1 AND (agent_id = $2 OR agent_id IS NULL)
-            ORDER BY created_at DESC
-            LIMIT $3
-        `, userID, agentID, limit)
-	} else {
-		rows, err = db.DB.Query(`
+	baseQuery := `
             SELECT id, user_id, agent_id, conversation_id, memory, created_at, updated_at
             FROM memories
             WHERE user_id = $1
-            ORDER BY created_at DESC
-            LIMIT $2
-        `, userID, limit)
+        `
+	args := []interface{}{userID}
+	argIndex := 2
+
+	if after != nil {
+		baseQuery += fmt.Sprintf(" AND updated_at > $%d", argIndex)
+		args = append(args, *after)
+		argIndex++
 	}
+	if before != nil {
+		baseQuery += fmt.Sprintf(" AND updated_at < $%d", argIndex)
+		args = append(args, *before)
+		argIndex++
+	}
+
+	if agentID != nil && *agentID != "" {
+		baseQuery += fmt.Sprintf(" AND (agent_id = $%d OR agent_id IS NULL)", argIndex)
+		args = append(args, *agentID)
+		argIndex++
+	}
+
+	baseQuery += fmt.Sprintf(" ORDER BY updated_at DESC LIMIT $%d", argIndex)
+	args = append(args, limit)
+	rows, err = db.DB.Query(baseQuery, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -261,69 +277,12 @@ func ListUserMemories(userID string, limit int, agentID string) ([]Memory, error
 
 	items := []Memory{}
 	for rows.Next() {
-		var m Memory
-		var agentIDNS sql.NullString
-		var convIDNS sql.NullString
-		if err := rows.Scan(&m.ID, &m.UserID, &agentIDNS, &convIDNS, &m.Memory, &m.CreatedAt, &m.UpdatedAt); err != nil {
+		m, err := scanMemory(rows)
+		if err != nil {
 			return nil, err
-		}
-		if agentIDNS.Valid {
-			s := agentIDNS.String
-			m.AgentID = &s
-		} else {
-			m.AgentID = nil
-		}
-		if convIDNS.Valid {
-			s := convIDNS.String
-			m.ConversationID = &s
-		} else {
-			m.ConversationID = nil
 		}
 		items = append(items, m)
 	}
-
-	// Prepare a statement to efficiently lookup user info
-	userStmt, err := db.DB.Prepare(`
-        SELECT id, first_name, last_name, age, sex
-        FROM users
-        WHERE id = $1
-        LIMIT 1
-    `)
-	if err != nil {
-		fmt.Println("Error preparing user statement:", err)
-		// Just return what we have so far if we can't prep statement.
-		return items, nil
-	}
-	defer userStmt.Close()
-
-	// Query user info
-	var uid, firstName, lastName, sex string
-	var age sql.NullInt64
-	err = userStmt.QueryRow(userID).Scan(&uid, &firstName, &lastName, &age, &sex)
-	if err != nil {
-		fmt.Println("Error querying user info:", err)
-		return items, nil
-	}
-
-	// User data was pulled successfully and we append it to the return items.
-	memStr := "User info:"
-	if firstName != "" {
-		memStr += " " + firstName
-	}
-	if age.Valid {
-		memStr += ", Age " + fmt.Sprintf("%d", age.Int64)
-	}
-	if sex != "" {
-		memStr += ", " + sex
-	}
-
-	userMemory := Memory{
-		UserID:         uid,
-		AgentID:        nil,
-		ConversationID: nil,
-		Memory:         memStr,
-	}
-	items = append(items, userMemory)
 
 	return items, nil
 }

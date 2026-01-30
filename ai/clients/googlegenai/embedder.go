@@ -5,17 +5,11 @@ import (
 
 	"github.com/go-logr/logr"
 
-	"github.com/agent-api/core"
-	"github.com/agent-api/googlegenai/client"
-	"github.com/agent-api/googlegenai/models"
+	"bttb/ai/clients/googlegenai/client"
+	"bttb/ai/core"
 )
 
 type Embedder struct {
-	host string
-	port int
-
-	model *core.Model
-
 	client *client.GoogleGenAIClient
 
 	logger *logr.Logger
@@ -33,10 +27,7 @@ func NewEmbedder(opts *EmbedderOpts) *Embedder {
 	ctx := context.Background()
 	opts.Logger.Info("creating a new google generative ai provider")
 
-	client, err := client.NewClient(ctx, &client.GoogleGenAIClientOpts{
-		Model:  models.GEMINI_1_5_FLASH,
-		Logger: opts.Logger,
-	})
+	client, err := client.NewClient(ctx, opts.Logger)
 	if err != nil {
 		panic(err)
 	}
