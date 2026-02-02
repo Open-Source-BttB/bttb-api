@@ -32,6 +32,10 @@ func RegisterRoutes(server *gin.Engine) {
 	server.POST("/auth/refresh", refreshTokenHandler)
 	server.POST("/auth/logout", logoutHandler)
 
+	// Email unsubscribe
+	server.GET("/unsubscribe", unsubscribeGetHandler)
+	server.POST("/unsubscribe", unsubscribePostHandler)
+
 	// Health check
 	server.GET("/health", checkHealth)
 

@@ -163,3 +163,41 @@ func ListAllUsers() ([]User, error) {
 
 	return users, nil
 }
+
+// ListUsersBatch gets users in a paginated batch
+func ListUsersBatch(limit int, offset int) ([]User, error) {
+	if limit <= 0 {
+		limit = 500
+	}
+	if offset < 0 {
+		offset = 0
+	}
+
+	query := `
+		SELECT
+			id, email, first_name, last_name, age, sex, created_at, updated_at, last_login
+		FROM users
+		ORDER BY created_at DESC
+		LIMIT $1 OFFSET $2
+	`
+	rows, err := db.DB.Query(query, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var users []User
+	for rows.Next() {
+		var user User
+		err := rows.Scan(&user.ID, &user.Email, &user.FirstName, &user.LastName, &user.Age, &user.Sex, &user.CreatedAt, &user.UpdatedAt, &user.LastLogin)
+		if err != nil {
+			return nil, err
+		}
+		users = append(users, user)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	return users, nil
+}

@@ -19,8 +19,9 @@ type TemplateData struct {
 
 // LoginEmailData holds data specific to login emails
 type LoginEmailData struct {
-	Name     string
-	LoginURL string
+	Name           string
+	LoginURL       string
+	UnsubscribeURL string
 	TemplateData
 }
 
@@ -221,6 +222,10 @@ const dailyAuthHTMLTemplate = `<!DOCTYPE html>
                     </tr>
                     <tr>
                         <td style="padding: 20px; text-align: center; background-color: #f8f9fa; border-bottom-left-radius: 8px; border-bottom-right-radius: 8px;">
+                            <p style="margin: 0 0 12px 0; font-size: 12px; line-height: 20px; color: #999999;">
+                                If you no longer want daily or occasional emails, you can unsubscribe:
+                                <a href="{{.UnsubscribeURL}}" style="color: #D25E2A; text-decoration: underline;">Unsubscribe</a>
+                            </p>
                             <p style="margin: 0; font-size: 12px; line-height: 20px; color: #999999;">
                                 &copy; {{.Year}} {{.AppName}}. All rights reserved.<br>
                             </p>
@@ -240,5 +245,7 @@ Click the button to start your Spiritual Fitness Workout! Be sure to stay tuned 
 {{.LoginURL}}
 
 This login link will expire in {{.ExpirationTimeHours}} hours. Pease do not share, this sign-in is personal to you.
+
+Unsubscribe from daily or occasional emails: {{.UnsubscribeURL}}
 
 © {{.Year}} {{.AppName}}. All rights reserved.`

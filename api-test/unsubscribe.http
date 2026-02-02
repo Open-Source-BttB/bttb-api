@@ -1,0 +1,9 @@
+### Unsubscribe GET (replace token)
+@unsubscribeToken = REPLACE_WITH_VALID_TOKEN
+GET {{host}}/unsubscribe?token={{unsubscribeToken}}
+
+### Unsubscribe POST (replace token)
+POST {{host}}/unsubscribe
+Content-Type: application/x-www-form-urlencoded
+
+token={{unsubscribeToken}}

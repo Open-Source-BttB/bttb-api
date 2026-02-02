@@ -18,18 +18,6 @@ type DailyUserEmailJob struct{}
 func (j DailyUserEmailJob) Execute() error {
 	log.Println("Starting daily user email job...")
 
-	// Get all users
-	users, err := models.ListAllUsers()
-	if err != nil {
-		log.Printf("Failed to get users for daily email job: %v", err)
-		return err
-	}
-
-	if len(users) == 0 {
-		log.Println("No users found for daily email job")
-		return nil
-	}
-
 	appUrlApi := utils.GetEnv("APP_URL_API", "")
 	if appUrlApi == "" {
 		log.Println("APP_URL_API environment variable not set, skipping daily user emails")
@@ -39,48 +27,93 @@ func (j DailyUserEmailJob) Execute() error {
 	emailsSent := 0
 	emailsFailed := 0
 
-	for _, user := range users {
-		// Generate magic link for this user
-		hash, err := utils.GenerateHash(32)
+	const batchSize = 500
+	offset := 0
+	for {
+		users, err := models.ListUsersBatch(batchSize, offset)
 		if err != nil {
-			log.Printf("Failed to generate hash for user %s: %v", user.Email, err)
-			emailsFailed++
-			continue
+			log.Printf("Failed to get users for daily email job: %v", err)
+			return err
 		}
 
-		// Create email hash record
-		emailHash := models.EmailHash{
-			Email:     user.Email,
-			Hash:      hash,
-			ExpiresAt: time.Now().Add(time.Duration(templates.EXPIRATION_TIME_HOURS) * time.Hour),
+		if len(users) == 0 {
+			if offset == 0 {
+				log.Println("No users found for daily email job")
+			}
+			break
 		}
 
-		if err := emailHash.Save(); err != nil {
-			log.Printf("Failed to save email hash for user %s: %v", user.Email, err)
-			emailsFailed++
-			continue
+		userIDs := make([]string, 0, len(users))
+		for _, user := range users {
+			userIDs = append(userIDs, user.ID)
 		}
 
-		// Generate magic link
-		magicLink := utils.GenerateMagicLink(emailHash.Hash, appUrlApi)
-
-		// Generate email content using daily auth template
-		emailData := templates.LoginEmailData{
-			Name:     user.FirstName,
-			LoginURL: magicLink,
-		}
-
-		htmlContent, textContent, err := templates.GetDailyAuthEmailTemplate(emailData)
+		unsubscribedMap, err := models.LoadEmailUnsubscribedCategoryMapForUsers(userIDs)
 		if err != nil {
-			log.Printf("Failed to generate email template for user %s: %v", user.Email, err)
-			emailsFailed++
-			continue
+			log.Printf("Failed to load unsubscribe preferences: %v", err)
+			return err
 		}
 
-		subject := "🙏 Daily Reminder - BTTB Spiritual Fitness Workout"
-		// Send email in background
-		SendEmailJobWithTemplate(user.Email, subject, textContent, htmlContent)
-		emailsSent++
+		for _, user := range users {
+			if userCategories, ok := unsubscribedMap[user.ID]; ok {
+				if _, found := userCategories[models.EmailCategoryNotification]; found {
+					continue
+				}
+			}
+
+			// Generate magic link for this user
+			hash, err := utils.GenerateHash(32)
+			if err != nil {
+				log.Printf("Failed to generate hash for user %s: %v", user.Email, err)
+				emailsFailed++
+				continue
+			}
+
+			// Create email hash record
+			emailHash := models.EmailHash{
+				Email:     user.Email,
+				Hash:      hash,
+				ExpiresAt: time.Now().Add(time.Duration(templates.EXPIRATION_TIME_HOURS) * time.Hour),
+			}
+
+			if err := emailHash.Save(); err != nil {
+				log.Printf("Failed to save email hash for user %s: %v", user.Email, err)
+				emailsFailed++
+				continue
+			}
+
+			// Generate magic link
+			magicLink := utils.GenerateMagicLink(emailHash.Hash, appUrlApi)
+
+			unsubscribeToken, err := utils.GenerateUnsubscribeToken(user.Email, models.EmailCategoryNotification)
+			if err != nil {
+				log.Printf("Failed to generate unsubscribe token for user %s: %v", user.Email, err)
+				emailsFailed++
+				continue
+			}
+			unsubscribeLink := utils.GenerateUnsubscribeLink(unsubscribeToken, appUrlApi)
+
+			// Generate email content using daily auth template
+			emailData := templates.LoginEmailData{
+				Name:           user.FirstName,
+				LoginURL:       magicLink,
+				UnsubscribeURL: unsubscribeLink,
+			}
+
+			htmlContent, textContent, err := templates.GetDailyAuthEmailTemplate(emailData)
+			if err != nil {
+				log.Printf("Failed to generate email template for user %s: %v", user.Email, err)
+				emailsFailed++
+				continue
+			}
+
+			subject := "🙏 Daily Reminder - BTTB Spiritual Fitness Workout"
+			// Send email in background
+			SendEmailJobWithTemplate(user.Email, subject, textContent, htmlContent)
+			emailsSent++
+		}
+
+		offset += batchSize
 	}
 
 	log.Printf("Daily user email job completed: %d emails sent, %d failed", emailsSent, emailsFailed)
