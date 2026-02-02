@@ -41,14 +41,16 @@ const unsubscribeHTMLTemplate = `<!DOCTYPE html>
         <table role="presentation" width="100%" style="max-width:600px;background:#ffffff;border-radius:8px;padding:24px;">
           <tr>
             <td style="text-align:center;">
-              {{if .LogoURL}}
               {{if .AppURL}}
-              <a href="{{.AppURL}}" style="display:inline-block;margin-bottom:12px;">
-                <img src="{{.LogoURL}}" alt="{{.AppName}}" style="max-height:40px;max-width:160px;">
-              </a>
-              {{else}}
-              <img src="{{.LogoURL}}" alt="{{.AppName}}" style="max-height:40px;max-width:160px;margin-bottom:12px;">
-              {{end}}
+                {{if .LogoURL}}
+                  <a href="{{.AppURL}}" style="display:inline-block;margin-bottom:12px;">
+                    <img src="{{.LogoURL}}" alt="{{.AppName}}" style="max-height:40px;max-width:160px;">
+                  </a>
+                {{else}}
+                  <a href="{{.AppURL}}" style="display:inline-block; margin-bottom:12px; text-decoration:none; font-size:24px; font-weight:bold; color:#D25E2A;">
+                    {{.AppName}}
+                  </a>
+                {{end}}
               {{end}}
               <h1 style="margin:12px 0 12px 0;color:#2C3E50;">{{.Title}}</h1>
               <p style="margin:0 0 12px 0;color:#555555;font-size:16px;line-height:24px;">
@@ -60,11 +62,6 @@ const unsubscribeHTMLTemplate = `<!DOCTYPE html>
               {{if .Email}}
               <p style="margin:0 0 16px 0;color:#555555;font-size:14px;line-height:22px;">
                 <strong>{{.Email}}</strong>
-              </p>
-              {{end}}
-              {{if and .ShowAppLinkInMessage (not .LogoURL) .AppURL}}
-              <p style="margin:0 0 16px 0;color:#555555;font-size:14px;line-height:22px;">
-                <a href="{{.AppURL}}" style="color:#D25E2A;text-decoration:underline;">{{.AppName}}</a>
               </p>
               {{end}}
               {{if .ShowForm}}
