@@ -1,0 +1,40 @@
+DROP TABLE IF EXISTS survey_monkey_response_items;
+DROP TABLE IF EXISTS survey_monkey_responses;
+DROP TABLE IF EXISTS survey_monkey_config;
+
+CREATE TABLE IF NOT EXISTS sm_surveys (
+    id BIGSERIAL PRIMARY KEY,
+    survey_id TEXT NOT NULL UNIQUE,
+    survey_name TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS sm_survey_questions (
+    id BIGSERIAL PRIMARY KEY,
+    sms_id TEXT NOT NULL REFERENCES sm_surveys(survey_id) ON DELETE CASCADE,
+    question_id TEXT NOT NULL,
+    question_text TEXT,
+    position INTEGER,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (sms_id, question_id)
+);
+
+CREATE TABLE IF NOT EXISTS sm_survey_question_options (
+    id BIGSERIAL PRIMARY KEY,
+    smq_id BIGINT NOT NULL REFERENCES sm_survey_questions(id) ON DELETE CASCADE,
+    option_id TEXT NOT NULL,
+    option_text TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (smq_id, option_id)
+);
+
+CREATE TABLE IF NOT EXISTS sm_survey_responses (
+    id BIGSERIAL PRIMARY KEY,
+    user_email TEXT NOT NULL UNIQUE,
+    response_json JSONB NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);

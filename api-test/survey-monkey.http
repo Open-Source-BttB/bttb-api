@@ -1,0 +1,49 @@
+### SurveyMonkey - list surveys (via integration)
+GET {{host}}/integrations/survey-monkey/surveys
+
+
+### SurveyMonkey - list responses (via integration)
+# Optional query params:
+# Set variables in your HTTP client or define them in this file as follows:
+# "id": "526365281",
+# "id": "421398601",
+@surveyMonkeySurveyId = 526365281
+### SurveyMonkey - survey details (via integration)
+GET {{host}}/integrations/survey-monkey/surveys/{{surveyMonkeySurveyId}}
+
+
+### SurveyMonkey - list pages (via integration)
+GET {{host}}/integrations/survey-monkey/surveys/{{surveyMonkeySurveyId}}/pages
+
+### SurveyMonkey - list collectors (via integration)
+GET {{host}}/integrations/survey-monkey/surveys/{{surveyMonkeySurveyId}}/collectors
+
+### SurveyMonkey - list collector responses (via integration)
+@surveyMonkeyCollectorId = 463663645
+GET {{host}}/integrations/survey-monkey/collectors/{{surveyMonkeyCollectorId}}/responses?start_modified_at={{surveyMonkeyStartModifiedAt}}
+
+### SurveyMonkey - list collector responses bulk (via integration)
+GET {{host}}/integrations/survey-monkey/collectors/{{surveyMonkeyCollectorId}}/responses/bulk?start_modified_at={{surveyMonkeyStartModifiedAt}}&simple=true
+
+
+### SurveyMonkey - list questions for a page (via integration)
+# 73215479
+@surveyMonkeyPageId = 73215472
+GET {{host}}/integrations/survey-monkey/surveys/{{surveyMonkeySurveyId}}/pages/{{surveyMonkeyPageId}}/questions
+
+### SurveyMonkey - list responses (via integration)
+@surveyMonkeyStartModifiedAt = 2025-02-03T00:00:00Z
+GET {{host}}/integrations/survey-monkey/responses?survey_id={{surveyMonkeySurveyId}}&start_modified_at={{surveyMonkeyStartModifiedAt}}
+Accept: application/json
+
+### SurveyMonkey - response details (via integration)
+@surveyMonkeyResponseId = 115036092574
+GET {{host}}/integrations/survey-monkey/responses/{{surveyMonkeyResponseId}}?survey_id={{surveyMonkeySurveyId}}
+Accept: application/json
+
+### SurveyMonkey - response context (via integration)
+@surveyMonkeyResponseEmail = m@test.dev
+GET {{host}}/integrations/survey-monkey/responses/context?email={{surveyMonkeyResponseEmail}}&format=text
+
+### SurveyMonkey - run sync (via integration)
+POST {{host}}/integrations/survey-monkey/sync?survey_id={{surveyMonkeySurveyId}}&start_modified_at={{surveyMonkeyStartModifiedAt}}

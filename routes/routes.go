@@ -1,6 +1,7 @@
 package routes
 
 import (
+	"bttb/integrations/survey-monkey/handlers"
 	"bttb/jobs"
 	"bttb/middlewares"
 	"bttb/models"
@@ -38,6 +39,9 @@ func RegisterRoutes(server *gin.Engine) {
 
 	// Health check
 	server.GET("/health", checkHealth)
+
+	// SurveyMonkey integration (testing mode)
+	handlers.RegisterRoutes(server.Group("/"))
 
 	// ========================================
 	// AUTHENTICATED ROUTES (All logged-in users)
@@ -205,9 +209,9 @@ func InitBackgroundServices() {
 	// 	panic("Failed to schedule admin digest CSV email job: " + err.Error())
 	// }
 
-	// if err := jobs.ScheduleDailyUserEmailTest(scheduler); err != nil {
-	// 	panic("Failed to schedule daily user email test job: " + err.Error())
-	// }
+	if err := jobs.ScheduleDailyUserEmailTest(scheduler); err != nil {
+		panic("Failed to schedule daily user email test job: " + err.Error())
+	}
 
 	// if err := jobs.ScheduleAdminDigestEmailTest(scheduler); err != nil {
 	// 	panic("Failed to schedule admin digest email test job: " + err.Error())

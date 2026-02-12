@@ -4,8 +4,10 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"strings"
 	"time"
 
+	surveymonkey "bttb/integrations/survey-monkey"
 	"bttb/models"
 	"bttb/templates"
 	"bttb/utils"
@@ -24,13 +26,41 @@ func (j DailyUserEmailJob) Execute() error {
 		return nil
 	}
 
-	emailsSent := 0
-	emailsFailed := 0
+	// surveyID := utils.GetEnv("SURVEYMONKEY_SURVEY_ID", "526365281")
+	// syncResult, err := surveymonkey.ProcessRecentResponses(context.Background(), surveyID, time.Now().Add(-1000*time.Hour), appUrlApi)
+	// if err != nil {
+	// 	log.Printf("SurveyMonkey sync failed: %v", err)
+	// }
+	// candidateEmails := make(map[string]bool, len(syncResult.NewUserEmailCandidates))
+	// for _, email := range syncResult.NewUserEmailCandidates {
+	// 	normalized := strings.ToLower(strings.TrimSpace(email))
+	// 	if normalized != "" {
+	// 		candidateEmails[normalized] = true
+	// 	}
+	// }
+
+	// For test purposes, use hardcoded list - do not call ProcessRecentResponses (no API call)
+	candidateEmails := map[string]bool{
+		"j@rallysite.com": true,
+		"m@test.dev":      true,
+	}
+
+	log.Printf("Got %d candidate emails for daily email job", len(candidateEmails))
+	for email := range candidateEmails {
+		log.Printf("Candidate email %s", email)
+	}
 
 	const batchSize = 500
 	offset := 0
+	emailsSent := 0
+	emailsFailed := 0
+
 	for {
 		users, err := models.ListUsersBatch(batchSize, offset)
+		log.Printf("Got %d users for daily email job", len(users))
+		for _, user := range users {
+			log.Printf("User %s", user.Email)
+		}
 		if err != nil {
 			log.Printf("Failed to get users for daily email job: %v", err)
 			return err
@@ -55,6 +85,14 @@ func (j DailyUserEmailJob) Execute() error {
 		}
 
 		for _, user := range users {
+			log.Printf("Processing user %s", user.Email)
+			userEmail := strings.ToLower(strings.TrimSpace(user.Email))
+			_, hadSurveyResponse := candidateEmails[userEmail]
+			if hadSurveyResponse {
+				// Mark as processed by a registered user so it won't be treated as a new user later.
+				delete(candidateEmails, userEmail)
+			}
+
 			if userCategories, ok := unsubscribedMap[user.ID]; ok {
 				if _, found := userCategories[models.EmailCategoryNotification]; found {
 					continue
@@ -92,12 +130,17 @@ func (j DailyUserEmailJob) Execute() error {
 				continue
 			}
 			unsubscribeLink := utils.GenerateUnsubscribeLink(unsubscribeToken, appUrlApi)
+			recommendationsURL := ""
+			if hadSurveyResponse {
+				recommendationsURL = "link-to-recommendations" //syncResult.RecommendationsURL
+			}
 
 			// Generate email content using daily auth template
 			emailData := templates.LoginEmailData{
-				Name:           user.FirstName,
-				LoginURL:       magicLink,
-				UnsubscribeURL: unsubscribeLink,
+				Name:               user.FirstName,
+				LoginURL:           magicLink,
+				UnsubscribeURL:     unsubscribeLink,
+				RecommendationsURL: recommendationsURL,
 			}
 
 			htmlContent, textContent, err := templates.GetDailyAuthEmailTemplate(emailData)
@@ -107,6 +150,8 @@ func (j DailyUserEmailJob) Execute() error {
 				continue
 			}
 
+			log.Printf("Sending email to %s", user.Email)
+
 			subject := "🙏 Daily Reminder - BTTB Spiritual Fitness Workout"
 			// Send email in background
 			SendEmailJobWithTemplate(user.Email, subject, textContent, htmlContent)
@@ -115,6 +160,15 @@ func (j DailyUserEmailJob) Execute() error {
 
 		offset += batchSize
 	}
+
+	// if len(candidateEmails) > 0 {
+	// 	remaining := make([]string, 0, len(candidateEmails))
+	// 	for email := range candidateEmails {
+	// 		remaining = append(remaining, email)
+	// 	}
+	// 	emailsSent++
+	// 	sendSurveyMonkeyNewUserEmails(appUrlApi, remaining /*syncResult.RecommendationsURL*/, "link-to-recommendations")
+	// }
 
 	log.Printf("Daily user email job completed: %d emails sent, %d failed", emailsSent, emailsFailed)
 	return nil
@@ -145,4 +199,30 @@ func ScheduleDailyUserEmailTest(scheduler *Scheduler) error {
 			log.Printf("Daily user email job failed: %v", err)
 		}
 	})
+}
+
+func sendSurveyMonkeyNewUserEmails(appUrlApi string, candidates []string, recommendationsURL string) {
+	for _, candidate := range candidates {
+		if candidate == "" {
+			continue
+		}
+		unsubscribeToken, err := utils.GenerateUnsubscribeToken(candidate, models.EmailCategoryNotification)
+		if err != nil {
+			log.Printf("SurveyMonkey: failed to generate unsubscribe token for %s: %v", candidate, err)
+			continue
+		}
+		unsubscribeLink := utils.GenerateUnsubscribeLink(unsubscribeToken, appUrlApi)
+		emailData := surveymonkey.NewUserEmailData{
+			Email:              candidate,
+			RecommendationsURL: recommendationsURL,
+			UnsubscribeURL:     unsubscribeLink,
+		}
+		htmlContent, textContent, err := surveymonkey.GetNewUserEmailTemplate(emailData)
+		if err != nil {
+			log.Printf("SurveyMonkey: failed to render new user email for %s: %v", candidate, err)
+			continue
+		}
+		subject := "Your recommendations are ready"
+		SendEmailJobWithTemplate(candidate, subject, textContent, htmlContent)
+	}
 }

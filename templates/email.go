@@ -19,9 +19,10 @@ type TemplateData struct {
 
 // LoginEmailData holds data specific to login emails
 type LoginEmailData struct {
-	Name           string
-	LoginURL       string
-	UnsubscribeURL string
+	Name               string
+	LoginURL           string
+	UnsubscribeURL     string
+	RecommendationsURL string
 	TemplateData
 }
 
@@ -210,6 +211,16 @@ const dailyAuthHTMLTemplate = `<!DOCTYPE html>
                                         </table>
                                     </td>
                                 </tr>
+                                {{if .RecommendationsURL}}
+                                <tr>
+                                    <td style="padding: 0 0 20px 0;">
+                                        <p style="margin: 0 0 10px 0; font-size: 16px; line-height: 24px; color: #000000;">
+                                            We noticed you completed a recent survey. Please check the following link for recommendations:
+                                        </p>
+                                        <a href="{{.RecommendationsURL}}" style="color: #D25E2A; text-decoration: underline; font-weight: bold;">View recommendations</a>
+                                    </td>
+                                </tr>
+                                {{end}}
                                 <tr>
                                     <td style="padding: 0 0 20px 0;">
                                         <p style="margin: 0; font-size: 14px; line-height: 24px; color: #000000;">
@@ -243,6 +254,12 @@ const dailyAuthTextTemplate = `Hi {{.Name}},
 Click the button to start your Spiritual Fitness Workout! Be sure to stay tuned until the end where you will complete your daily routine by engaging with the BTTB Librarian for personalized coaching and daily activities.
 
 {{.LoginURL}}
+
+{{if .RecommendationsURL}}
+We noticed you completed a recent survey. Please check the following link for recommendations:
+
+{{.RecommendationsURL}}
+{{end}}
 
 This login link will expire in {{.ExpirationTimeHours}} hours. Pease do not share, this sign-in is personal to you.
 
