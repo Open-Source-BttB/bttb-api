@@ -10,14 +10,15 @@ import (
 
 	"bttb/integrations/survey-monkey/client"
 	smmodels "bttb/integrations/survey-monkey/models"
-	"bttb/utils"
 
 	"github.com/tidwall/gjson"
 )
 
 type SyncResult struct {
-	RecommendationsURL     string
 	NewUserEmailCandidates []string
+	SurveyID               string
+	SurveyName             string
+	CandidateCapturedAt    map[string]string
 }
 
 type surveyQuestionMeta struct {
@@ -26,31 +27,28 @@ type surveyQuestionMeta struct {
 	Heading string
 }
 
-func ProcessRecentResponses(ctx context.Context, surveyID string, since time.Time, appURLApi string) (SyncResult, error) {
-	result := SyncResult{}
+func ProcessRecentResponses(ctx context.Context, surveyID string, since time.Time) (SyncResult, error) {
+	result := SyncResult{
+		CandidateCapturedAt: map[string]string{},
+	}
 
 	log.Printf("SurveyMonkey: processing recent responses for survey %s since %s", surveyID, since.UTC().Format(time.RFC3339))
 
 	if strings.TrimSpace(surveyID) == "" {
 		return result, nil
 	}
-
-	recommendationsURL := ""
-	recommendationsURL = utils.GetEnv("APP_URL_WEB", "")
-	if recommendationsURL == "" {
-		recommendationsURL = appURLApi
-	}
-	result.RecommendationsURL = recommendationsURL
+	result.SurveyID = strings.TrimSpace(surveyID)
 
 	apiClient, err := client.NewClientFromEnv()
 	if err != nil {
 		return result, err
 	}
 
-	questionMeta, err := syncSurveyDefinition(ctx, apiClient, surveyID)
+	questionMeta, surveyName, err := syncSurveyDefinition(ctx, apiClient, surveyID)
 	if err != nil {
 		return result, err
 	}
+	result.SurveyName = surveyName
 
 	collectors, err := apiClient.ListSurveyCollectors(ctx, surveyID)
 	if err != nil {
@@ -73,6 +71,7 @@ func ProcessRecentResponses(ctx context.Context, surveyID string, since time.Tim
 		}
 
 		for _, raw := range responses {
+			capturedAt := extractResponseCapturedAt(raw)
 			responsePayload, respondentEmail := buildResponsePayload(raw, surveyID, collector.ID, questionMeta)
 			if respondentEmail == "" {
 				continue
@@ -82,6 +81,15 @@ func ProcessRecentResponses(ctx context.Context, surveyID string, since time.Tim
 			if err := storeSurveyResponse(respondentEmail, responsePayload); err != nil {
 				log.Printf("SurveyMonkey: failed to store response for %s: %v", respondentEmail, err)
 				continue
+			}
+
+			if !capturedAt.IsZero() {
+				existing := strings.TrimSpace(result.CandidateCapturedAt[respondentEmail])
+				if existing == "" {
+					result.CandidateCapturedAt[respondentEmail] = capturedAt.UTC().Format(time.RFC3339)
+				} else if existingTime, err := time.Parse(time.RFC3339, existing); err != nil || capturedAt.After(existingTime) {
+					result.CandidateCapturedAt[respondentEmail] = capturedAt.UTC().Format(time.RFC3339)
+				}
 			}
 
 			if newUserSet[respondentEmail] {
@@ -95,24 +103,24 @@ func ProcessRecentResponses(ctx context.Context, surveyID string, since time.Tim
 	return result, nil
 }
 
-func syncSurveyDefinition(ctx context.Context, apiClient *client.Client, surveyID string) (map[string]surveyQuestionMeta, error) {
+func syncSurveyDefinition(ctx context.Context, apiClient *client.Client, surveyID string) (map[string]surveyQuestionMeta, string, error) {
 	detail, err := apiClient.GetSurveyDetails(ctx, surveyID)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	surveyName := detail.Title
 	if strings.TrimSpace(surveyName) == "" {
 		surveyName = surveyID
 	}
 	if _, err := smmodels.UpsertSurvey(surveyID, surveyName); err != nil {
-		return nil, err
+		return nil, "", err
 	}
 
 	detailQuestionMap := client.IndexSurveyDetailQuestions(detail)
 
 	pages, err := apiClient.ListSurveyPages(ctx, surveyID)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 
 	questionMeta := make(map[string]surveyQuestionMeta)
@@ -156,7 +164,7 @@ func syncSurveyDefinition(ctx context.Context, apiClient *client.Client, surveyI
 		}
 	}
 
-	return questionMeta, nil
+	return questionMeta, surveyName, nil
 }
 
 func buildQuestionOptions(question client.SurveyQuestion) []smmodels.SurveyQuestionOption {
@@ -184,6 +192,7 @@ func buildQuestionOptions(question client.SurveyQuestion) []smmodels.SurveyQuest
 
 func buildResponsePayload(raw json.RawMessage, surveyID string, collectorID string, questionMeta map[string]surveyQuestionMeta) (json.RawMessage, string) {
 	responseID := gjson.GetBytes(raw, "id").String()
+	capturedAt := extractResponseCapturedAt(raw)
 	answers := []map[string]interface{}{}
 	respondentEmail := ""
 
@@ -253,6 +262,9 @@ func buildResponsePayload(raw json.RawMessage, surveyID string, collectorID stri
 		"response_id":  responseID,
 		"answers":      answers,
 	}
+	if !capturedAt.IsZero() {
+		payload["captured_at"] = capturedAt.UTC().Format(time.RFC3339)
+	}
 	rawPayload, _ := json.Marshal(payload)
 	return rawPayload, respondentEmail
 }
@@ -270,6 +282,27 @@ func isValidEmail(value string) bool {
 }
 
 func storeSurveyResponse(email string, payload json.RawMessage) error {
-	_, err := smmodels.UpsertSurveyResponseByEmail(email, payload)
+	responseID := strings.TrimSpace(gjson.GetBytes(payload, "response_id").String())
+	if responseID == "" {
+		return nil
+	}
+	_, err := smmodels.UpsertSurveyResponseByEmail(email, responseID, payload)
 	return err
+}
+
+func extractResponseCapturedAt(raw json.RawMessage) time.Time {
+	candidates := []string{
+		strings.TrimSpace(gjson.GetBytes(raw, "date_modified").String()),
+		strings.TrimSpace(gjson.GetBytes(raw, "date_created").String()),
+	}
+	for _, value := range candidates {
+		if value == "" {
+			continue
+		}
+		parsed, err := time.Parse(time.RFC3339, value)
+		if err == nil {
+			return parsed.UTC()
+		}
+	}
+	return time.Time{}
 }

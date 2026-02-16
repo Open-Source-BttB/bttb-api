@@ -1,6 +1,7 @@
 package services
 
 import (
+	smmodels "bttb/integrations/survey-monkey/models"
 	"bttb/jobs"
 	"bttb/models"
 	"bttb/templates"
@@ -18,14 +19,19 @@ import (
 func BuildConversationInstructions(userID string, conversation *models.ChatConversation) (string, error) {
 	// Base personality from agent if present, otherwise default
 	basePersonality := templates.GeneralSystemPrompt
-	if ag, err := models.GetAgentByID(conversation.AgentID); err == nil && ag != nil && ag.Personality != nil && *ag.Personality != "" {
-		basePersonality = *ag.Personality
+	var agent *models.Agent
+	if ag, err := models.GetAgentByID(conversation.AgentID); err == nil && ag != nil {
+		agent = ag
+		if ag.Personality != nil && *ag.Personality != "" {
+			basePersonality = *ag.Personality
+		}
 	}
 	systemPrompt := templates.CombineRules(basePersonality, templates.FormattingRules)
 
 	// Build user information (name, age, sex)
 	userInfoLines := []string{}
-	if user, err := models.GetUserById(userID); err == nil && user != nil {
+	user, _ := models.GetUserById(userID)
+	if user != nil {
 		if user.FirstName != "" || user.LastName != "" {
 			fullName := strings.TrimSpace(strings.TrimSpace(user.FirstName + " " + user.LastName))
 			if fullName != "" {
@@ -101,6 +107,18 @@ func BuildConversationInstructions(userID string, conversation *models.ChatConve
 			surveyPrompt += "\nQ: " + qa.Question + "\nA: " + qa.AnswerText
 		}
 		systemPrompt += surveyPrompt
+	}
+
+	// Add SurveyMonkey context for librarian service agent alias.
+	if agent != nil && agent.Alias != nil && strings.EqualFold(strings.TrimSpace(*agent.Alias), "libsrvy") {
+		if user != nil {
+			email := strings.TrimSpace(strings.ToLower(user.Email))
+			if email != "" {
+				if smContext, err := smmodels.GetSurveyResponseContextByEmail(email); err == nil && strings.TrimSpace(smContext.ContextText) != "" {
+					systemPrompt += "\n\n#Latest SurveyMonkey response context:\n" + smContext.ContextText
+				}
+			}
+		}
 	}
 
 	// Add workout context from conversation metadata

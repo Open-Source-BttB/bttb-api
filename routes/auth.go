@@ -9,7 +9,9 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -93,21 +95,24 @@ func magicLinkHandler(c *gin.Context) {
 
 	webURL := utils.GetEnv("APP_URL_WEB", "/")
 
-	// Email handling
-	email, err := models.GetEmailByNonExpiredHash(hash)
+	// Email hash handling (includes optional acquisition attribution context)
+	emailHash, err := models.GetNonExpiredEmailHash(hash)
 	if err != nil {
 		redirectURL := fmt.Sprintf("%s/login?reason=%s", webURL, err.Error())
 		c.Redirect(http.StatusTemporaryRedirect, redirectURL)
 		return
 	}
+	email := emailHash.Email
 
 	// User handling
 	user, err := models.GetUserByEmail(email)
 	if err == sql.ErrNoRows {
 		user = &models.User{
-			Email:     email,
-			FirstName: "",
-			LastName:  "",
+			Email:               email,
+			FirstName:           "",
+			LastName:            "",
+			AcquisitionSource:   emailHash.AcquisitionSource,
+			AcquisitionMetadata: emailHash.AcquisitionMetadata,
 		}
 		if err := user.Save(); err != nil {
 			redirectURL := fmt.Sprintf("%s/login?reason=%s", webURL, "server-error-02")
@@ -158,8 +163,32 @@ func magicLinkHandler(c *gin.Context) {
 	utils.SetCookie(c, utils.AccessTokenCookie, accessToken, utils.AccessTokenMaxAge)
 	utils.SetCookie(c, utils.RefreshTokenCookie, refreshToken, utils.RefreshTokenMaxAge)
 
-	redirectURL := fmt.Sprintf("%s/verify", webURL)
+	redirectPath := resolveMagicLinkRedirectPath(c.Query("redirect"))
+	redirectURL := buildWebRedirectURL(webURL, redirectPath)
 	c.Redirect(http.StatusTemporaryRedirect, redirectURL)
+}
+
+func resolveMagicLinkRedirectPath(rawRedirect string) string {
+	defaultPath := "/verify"
+	redirectPath := strings.TrimSpace(rawRedirect)
+	if redirectPath == "" {
+		return defaultPath
+	}
+	if !strings.HasPrefix(redirectPath, "/") || strings.HasPrefix(redirectPath, "//") {
+		return defaultPath
+	}
+	parsed, err := url.Parse(redirectPath)
+	if err != nil || parsed.IsAbs() || parsed.Host != "" {
+		return defaultPath
+	}
+	if strings.ContainsAny(redirectPath, "\r\n") {
+		return defaultPath
+	}
+	return redirectPath
+}
+
+func buildWebRedirectURL(webURL string, redirectPath string) string {
+	return fmt.Sprintf("%s%s", strings.TrimRight(webURL, "/"), redirectPath)
 }
 
 // refreshTokenHandler refreshes the token

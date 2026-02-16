@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"net/url"
 	"strings"
 )
 
@@ -24,6 +25,20 @@ func GenerateHash(length int) (string, error) {
 // @param url string
 // @return The magic link
 func GenerateMagicLink(hash string, url string) string {
-	url = strings.TrimRight(url, "/")
-	return fmt.Sprintf("%s/auth/magic-link?hash=%s", url, hash)
+	return GenerateMagicLinkWithRedirect(hash, url, "")
+}
+
+// GenerateMagicLinkWithRedirect generates a magic link with an optional redirect path.
+// @param hash string
+// @param baseURL string
+// @param redirectPath string
+// @return The magic link
+func GenerateMagicLinkWithRedirect(hash string, baseURL string, redirectPath string) string {
+	baseURL = strings.TrimRight(baseURL, "/")
+	values := url.Values{}
+	values.Set("hash", hash)
+	if strings.TrimSpace(redirectPath) != "" {
+		values.Set("redirect", strings.TrimSpace(redirectPath))
+	}
+	return fmt.Sprintf("%s/auth/magic-link?%s", baseURL, values.Encode())
 }

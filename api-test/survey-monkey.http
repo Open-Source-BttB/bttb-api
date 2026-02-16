@@ -42,7 +42,7 @@ GET {{host}}/integrations/survey-monkey/responses/{{surveyMonkeyResponseId}}?sur
 Accept: application/json
 
 ### SurveyMonkey - response context (via integration)
-@surveyMonkeyResponseEmail = m@test.dev
+@surveyMonkeyResponseEmail = m-noemail@test.dev
 GET {{host}}/integrations/survey-monkey/responses/context?email={{surveyMonkeyResponseEmail}}&format=text
 
 ### SurveyMonkey - run sync (via integration)

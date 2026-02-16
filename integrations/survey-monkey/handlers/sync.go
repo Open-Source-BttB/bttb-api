@@ -6,7 +6,6 @@ import (
 	"time"
 
 	surveymonkey "bttb/integrations/survey-monkey"
-	"bttb/utils"
 
 	"github.com/gin-gonic/gin"
 )
@@ -28,8 +27,7 @@ func runSync(c *gin.Context) {
 		since = parsed
 	}
 
-	appUrlApi := utils.GetEnv("APP_URL_API", "")
-	result, err := surveymonkey.ProcessRecentResponses(c.Request.Context(), surveyID, since, appUrlApi)
+	result, err := surveymonkey.ProcessRecentResponses(c.Request.Context(), surveyID, since)
 	if err != nil {
 		c.JSON(http.StatusBadGateway, gin.H{"error": err.Error()})
 		return

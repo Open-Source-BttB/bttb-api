@@ -33,8 +33,10 @@ CREATE TABLE IF NOT EXISTS sm_survey_question_options (
 
 CREATE TABLE IF NOT EXISTS sm_survey_responses (
     id BIGSERIAL PRIMARY KEY,
-    user_email TEXT NOT NULL UNIQUE,
+    user_email TEXT NOT NULL,
+    response_id TEXT NOT NULL,
     response_json JSONB NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (user_email, response_id)
 );

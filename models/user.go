@@ -2,19 +2,23 @@ package models
 
 import (
 	"bttb/db"
+	"database/sql"
+	"encoding/json"
 	"time"
 )
 
 type User struct {
-	ID        string     `json:"id" example:"81102372-664c-4029-8462-568b63162111"`   // Unique identifier for the user
-	Email     string     `json:"email" example:"user@example.com"`                    // Email of the user
-	FirstName string     `json:"first_name" example:"John"`                           // First name of the user
-	LastName  string     `json:"last_name" example:"Doe"`                             // Last name of the user
-	Age       *int       `json:"age" example:"25"`                                    // Age of the user
-	Sex       *string    `json:"sex" example:"male"`                                  // Sex of the user
-	CreatedAt time.Time  `json:"created_at" example:"2023-01-01T00:00:00Z"`           // Creation timestamp
-	UpdatedAt time.Time  `json:"updated_at" example:"2023-01-01T00:00:00Z"`           // Update timestamp
-	LastLogin *time.Time `json:"last_login,omitempty" example:"2023-01-01T00:00:00Z"` // Last login timestamp
+	ID                  string          `json:"id" example:"81102372-664c-4029-8462-568b63162111"`   // Unique identifier for the user
+	Email               string          `json:"email" example:"user@example.com"`                    // Email of the user
+	FirstName           string          `json:"first_name" example:"John"`                           // First name of the user
+	LastName            string          `json:"last_name" example:"Doe"`                             // Last name of the user
+	Age                 *int            `json:"age" example:"25"`                                    // Age of the user
+	Sex                 *string         `json:"sex" example:"male"`                                  // Sex of the user
+	AcquisitionSource   *string         `json:"acquisition_source,omitempty"`                        // First-touch acquisition source
+	AcquisitionMetadata json.RawMessage `json:"acquisition_metadata,omitempty"`                      // First-touch acquisition metadata
+	CreatedAt           time.Time       `json:"created_at" example:"2023-01-01T00:00:00Z"`           // Creation timestamp
+	UpdatedAt           time.Time       `json:"updated_at" example:"2023-01-01T00:00:00Z"`           // Update timestamp
+	LastLogin           *time.Time      `json:"last_login,omitempty" example:"2023-01-01T00:00:00Z"` // Last login timestamp
 	// Role      UserRoleData `json:"role"`                                                // Role of the user (admin, user)
 	Preferences []UserPreference `json:"preferences"`
 }
@@ -23,9 +27,14 @@ type User struct {
 // @param user *User
 // @return An error if the user is not saved
 func (u *User) Save() error {
+	var metadata interface{}
+	if len(u.AcquisitionMetadata) > 0 {
+		metadata = u.AcquisitionMetadata
+	}
+
 	query := `
-		INSERT INTO users (email, first_name, last_name, age, sex)
-		VALUES ($1, $2, $3, $4, $5)
+		INSERT INTO users (email, first_name, last_name, age, sex, acquisition_source, acquisition_metadata)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)
 		RETURNING id
 	`
 	stmt, err := db.DB.Prepare(query)
@@ -34,7 +43,7 @@ func (u *User) Save() error {
 	}
 	defer stmt.Close()
 
-	err = stmt.QueryRow(u.Email, u.FirstName, u.LastName, u.Age, u.Sex).Scan(&u.ID)
+	err = stmt.QueryRow(u.Email, u.FirstName, u.LastName, u.Age, u.Sex, u.AcquisitionSource, metadata).Scan(&u.ID)
 	if err != nil {
 		return err
 	}
@@ -76,16 +85,19 @@ func (u *User) Update() error {
 func GetUserByEmail(email string) (*User, error) {
 	query := `
 		SELECT 
-			id, email, first_name, last_name, age, sex, created_at, updated_at, last_login
+			id, email, first_name, last_name, age, sex, acquisition_source, acquisition_metadata, created_at, updated_at, last_login
 		FROM users 
 		WHERE email = $1
 	`
 	row := db.DB.QueryRow(query, email)
 	var user User
-	err := row.Scan(&user.ID, &user.Email, &user.FirstName, &user.LastName, &user.Age, &user.Sex, &user.CreatedAt, &user.UpdatedAt, &user.LastLogin)
+	var source sql.NullString
+	var metadata []byte
+	err := row.Scan(&user.ID, &user.Email, &user.FirstName, &user.LastName, &user.Age, &user.Sex, &source, &metadata, &user.CreatedAt, &user.UpdatedAt, &user.LastLogin)
 	if err != nil {
 		return nil, err
 	}
+	setUserAcquisition(&user, source, metadata)
 
 	return &user, nil
 }
@@ -97,16 +109,19 @@ func GetUserByEmail(email string) (*User, error) {
 func GetUserById(id string) (*User, error) {
 	query := `
 		SELECT 
-			id, email, first_name, last_name, age, sex, created_at, updated_at, last_login 
+			id, email, first_name, last_name, age, sex, acquisition_source, acquisition_metadata, created_at, updated_at, last_login 
 		FROM users 
 		WHERE id = $1
 	`
 	row := db.DB.QueryRow(query, id)
 	var user User
-	err := row.Scan(&user.ID, &user.Email, &user.FirstName, &user.LastName, &user.Age, &user.Sex, &user.CreatedAt, &user.UpdatedAt, &user.LastLogin)
+	var source sql.NullString
+	var metadata []byte
+	err := row.Scan(&user.ID, &user.Email, &user.FirstName, &user.LastName, &user.Age, &user.Sex, &source, &metadata, &user.CreatedAt, &user.UpdatedAt, &user.LastLogin)
 	if err != nil {
 		return nil, err
 	}
+	setUserAcquisition(&user, source, metadata)
 	return &user, nil
 }
 
@@ -137,7 +152,7 @@ func UpdateLastLogin(userID string) error {
 func ListAllUsers() ([]User, error) {
 	query := `
 		SELECT
-			id, email, first_name, last_name, age, sex, created_at, updated_at, last_login
+			id, email, first_name, last_name, age, sex, acquisition_source, acquisition_metadata, created_at, updated_at, last_login
 		FROM users
 		ORDER BY created_at DESC
 	`
@@ -150,10 +165,13 @@ func ListAllUsers() ([]User, error) {
 	var users []User
 	for rows.Next() {
 		var user User
-		err := rows.Scan(&user.ID, &user.Email, &user.FirstName, &user.LastName, &user.Age, &user.Sex, &user.CreatedAt, &user.UpdatedAt, &user.LastLogin)
+		var source sql.NullString
+		var metadata []byte
+		err := rows.Scan(&user.ID, &user.Email, &user.FirstName, &user.LastName, &user.Age, &user.Sex, &source, &metadata, &user.CreatedAt, &user.UpdatedAt, &user.LastLogin)
 		if err != nil {
 			return nil, err
 		}
+		setUserAcquisition(&user, source, metadata)
 		users = append(users, user)
 	}
 
@@ -175,7 +193,7 @@ func ListUsersBatch(limit int, offset int) ([]User, error) {
 
 	query := `
 		SELECT
-			id, email, first_name, last_name, age, sex, created_at, updated_at, last_login
+			id, email, first_name, last_name, age, sex, acquisition_source, acquisition_metadata, created_at, updated_at, last_login
 		FROM users
 		ORDER BY created_at DESC
 		LIMIT $1 OFFSET $2
@@ -189,10 +207,13 @@ func ListUsersBatch(limit int, offset int) ([]User, error) {
 	var users []User
 	for rows.Next() {
 		var user User
-		err := rows.Scan(&user.ID, &user.Email, &user.FirstName, &user.LastName, &user.Age, &user.Sex, &user.CreatedAt, &user.UpdatedAt, &user.LastLogin)
+		var source sql.NullString
+		var metadata []byte
+		err := rows.Scan(&user.ID, &user.Email, &user.FirstName, &user.LastName, &user.Age, &user.Sex, &source, &metadata, &user.CreatedAt, &user.UpdatedAt, &user.LastLogin)
 		if err != nil {
 			return nil, err
 		}
+		setUserAcquisition(&user, source, metadata)
 		users = append(users, user)
 	}
 	if err := rows.Err(); err != nil {
@@ -200,4 +221,14 @@ func ListUsersBatch(limit int, offset int) ([]User, error) {
 	}
 
 	return users, nil
+}
+
+func setUserAcquisition(user *User, source sql.NullString, metadata []byte) {
+	if source.Valid {
+		sourceValue := source.String
+		user.AcquisitionSource = &sourceValue
+	}
+	if len(metadata) > 0 {
+		user.AcquisitionMetadata = json.RawMessage(metadata)
+	}
 }
