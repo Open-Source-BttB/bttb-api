@@ -52,7 +52,7 @@ const newUserHTMLTemplate = `<!DOCTYPE html>
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Thanks for completing your survey</title>
+    <title>Start Your Survey Results Analysis</title>
 </head>
 <body style="margin: 0; padding: 0; font-family: Arial, sans-serif; background-color: #f4f4f4;">
     <table role="presentation" width="100%" border="0" cellspacing="0" cellpadding="0" style="min-width: 100%;">
@@ -61,15 +61,27 @@ const newUserHTMLTemplate = `<!DOCTYPE html>
                 <table role="presentation" width="100%" style="max-width: 600px; margin: 0 auto; background-color: #ffffff; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
                     <tr>
                         <td style="padding: 20px 0; text-align: center; background-color: #ffffff; border-top-left-radius: 8px; border-top-right-radius: 8px;">
-                            <h2 style="color: #000000; margin: 0;">Thanks for completing your survey</h2>
+                            <h2 style="color: #000000; margin: 0;">Start Your Survey Results Analysis</h2>
                         </td>
                     </tr>
                     <tr>
                         <td style="padding: 40px 30px; background-color: #ffffff;">
                             <p style="margin: 0 0 16px 0; font-size: 16px; line-height: 24px; color: #000000;">
-                                We appreciate your feedback. Please check the following link for recommendations based on your responses:
+                                Hi,
                             </p>
-                            <a href="{{.RecommendationsURL}}" style="color: #D25E2A; text-decoration: underline; font-weight: bold;">View recommendations</a>
+                            <p style="margin: 0 0 16px 0; font-size: 16px; line-height: 24px; color: #000000;">
+                                Click the button below to view recommendations from the BTTB Christian Analyst based on the survey data we have.
+                            </p>
+                            <table role="presentation" border="0" cellspacing="0" cellpadding="0" style="margin: 0 auto;">
+                                <tr>
+                                    <td style="text-align: center;">
+                                        <a href="{{.RecommendationsURL}}" style="background-color: #D25E2A; color: #ffffff; display: inline-block; padding: 15px 30px; text-decoration: none; border-radius: 5px; font-weight: bold;">View Results</a>
+                                    </td>
+                                </tr>
+                            </table>
+                            <p style="margin: 16px 0 0 0; font-size: 14px; line-height: 24px; color: #000000;">
+                                This login link will expire in 24 hours. Pease do not share, this sign-in is personal to you.
+                            </p>
                         </td>
                     </tr>
                     <tr>
@@ -90,11 +102,17 @@ const newUserHTMLTemplate = `<!DOCTYPE html>
 </body>
 </html>`
 
-const newUserTextTemplate = `Thanks for completing your survey
+const newUserTextTemplate = `Start Your Survey Results Analysis
 
-We appreciate your feedback. Please check the following link for recommendations based on your responses:
+Hi,
+
+Click the button below to view recommendations from the BTTB Christian Analyst based on the survey data we have.
+
+View Results:
 
 {{.RecommendationsURL}}
+
+This login link will expire in 24 hours. Pease do not share, this sign-in is personal to you.
 
 Unsubscribe from emails: {{.UnsubscribeURL}}
 

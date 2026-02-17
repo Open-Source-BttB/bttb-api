@@ -110,7 +110,7 @@ func BuildConversationInstructions(userID string, conversation *models.ChatConve
 	}
 
 	// Add SurveyMonkey context for librarian service agent alias.
-	if agent != nil && agent.Alias != nil && strings.EqualFold(strings.TrimSpace(*agent.Alias), "libsrvy") {
+	if agent != nil && agent.Alias != nil && strings.EqualFold(strings.TrimSpace(*agent.Alias), "analyst") {
 		if user != nil {
 			email := strings.TrimSpace(strings.ToLower(user.Email))
 			if email != "" {

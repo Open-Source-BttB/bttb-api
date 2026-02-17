@@ -10,8 +10,6 @@ import (
 	"net/url"
 	"strings"
 	"time"
-
-	"bttb/utils"
 )
 
 const defaultBaseURL = "https://api.surveymonkey.com/v3"
@@ -22,15 +20,16 @@ type Client struct {
 	httpClient *http.Client
 }
 
-func NewClientFromEnv() (*Client, error) {
-	authToken := utils.GetEnv("SURVEYMONKEY_ACCESS_TOKEN", "")
+func NewClient(authToken string, baseURL string) (*Client, error) {
 	if strings.TrimSpace(authToken) == "" {
-		return nil, errors.New("SURVEYMONKEY_ACCESS_TOKEN is not set")
+		return nil, errors.New("surveymonkey access token is empty")
 	}
-	baseURL := utils.GetEnv("SURVEYMONKEY_API_BASE_URL", defaultBaseURL)
+	if strings.TrimSpace(baseURL) == "" {
+		baseURL = defaultBaseURL
+	}
 	return &Client{
 		baseURL:    strings.TrimRight(baseURL, "/"),
-		authToken:  authToken,
+		authToken:  strings.TrimSpace(authToken),
 		httpClient: &http.Client{Timeout: 30 * time.Second},
 	}, nil
 }

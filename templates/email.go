@@ -215,9 +215,9 @@ const dailyAuthHTMLTemplate = `<!DOCTYPE html>
                                 <tr>
                                     <td style="padding: 0 0 20px 0;">
                                         <p style="margin: 0 0 10px 0; font-size: 16px; line-height: 24px; color: #000000;">
-                                            We noticed you completed a recent survey. Please check the following link for recommendations:
+                                            Click the link below to view recommendations from the Back to the Bible Christian Analyst based on the survey data we have.
                                         </p>
-                                        <a href="{{.RecommendationsURL}}" style="color: #D25E2A; text-decoration: underline; font-weight: bold;">View recommendations</a>
+                                        <a href="{{.RecommendationsURL}}" style="color: #D25E2A; text-decoration: underline; font-weight: bold;">View Results</a>
                                     </td>
                                 </tr>
                                 {{end}}

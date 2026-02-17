@@ -34,9 +34,23 @@ CREATE TABLE IF NOT EXISTS sm_survey_question_options (
 CREATE TABLE IF NOT EXISTS sm_survey_responses (
     id BIGSERIAL PRIMARY KEY,
     user_email TEXT NOT NULL,
+    survey_id TEXT NOT NULL,
     response_id TEXT NOT NULL,
     response_json JSONB NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    UNIQUE (user_email, response_id)
+    UNIQUE (user_email, survey_id, response_id)
+);
+
+CREATE TABLE IF NOT EXISTS sm_organization_configs (
+    id BIGSERIAL PRIMARY KEY,
+    organization TEXT NOT NULL UNIQUE,
+    client_id TEXT NOT NULL,
+    client_secret TEXT NOT NULL,
+    access_token TEXT NOT NULL,
+    api_base_url TEXT NOT NULL DEFAULT 'https://api.surveymonkey.com/v3',
+    survey_id TEXT NOT NULL,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );

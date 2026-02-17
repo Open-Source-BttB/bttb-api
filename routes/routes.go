@@ -189,6 +189,10 @@ func InitBackgroundServices() {
 	scheduler := jobs.GetScheduler()
 
 	// Register scheduled jobs
+	if err := jobs.ScheduleSurveyMonkeySync(scheduler); err != nil {
+		panic("Failed to schedule SurveyMonkey sync job: " + err.Error())
+	}
+
 	if err := jobs.ScheduleDailyUserEmail(scheduler); err != nil {
 		panic("Failed to schedule daily user email job: " + err.Error())
 	}

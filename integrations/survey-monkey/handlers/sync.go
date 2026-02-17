@@ -1,20 +1,18 @@
 package handlers
 
 import (
+	"bttb/jobs"
 	"net/http"
 	"strings"
 	"time"
-
-	surveymonkey "bttb/integrations/survey-monkey"
 
 	"github.com/gin-gonic/gin"
 )
 
 func runSync(c *gin.Context) {
-	surveyID := strings.TrimSpace(c.Query("survey_id"))
-	if surveyID == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "survey_id is required"})
-		return
+	organization := strings.TrimSpace(c.Query("organization"))
+	if organization == "" {
+		organization = "default"
 	}
 
 	since := time.Now().Add(-24 * time.Hour)
@@ -27,14 +25,30 @@ func runSync(c *gin.Context) {
 		since = parsed
 	}
 
-	result, err := surveymonkey.ProcessRecentResponses(c.Request.Context(), surveyID, since)
+	var until *time.Time
+	if raw := strings.TrimSpace(c.Query("end_modified_at")); raw != "" {
+		parsed, err := time.Parse(time.RFC3339, raw)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "end_modified_at must be RFC3339"})
+			return
+		}
+		until = &parsed
+	}
+
+	result, err := jobs.RunSurveyMonkeySyncOnDemand(c.Request.Context(), organization, since, until)
 	if err != nil {
 		c.JSON(http.StatusBadGateway, gin.H{"error": err.Error()})
 		return
 	}
+	var untilValue interface{}
+	if until != nil {
+		untilValue = until.UTC().Format(time.RFC3339)
+	}
 	c.JSON(http.StatusOK, gin.H{
-		"survey_id":           surveyID,
+		"organization":        organization,
+		"survey_id":           result.SurveyID,
 		"since":               since.UTC().Format(time.RFC3339),
+		"until":               untilValue,
 		"new_user_candidates": result.NewUserEmailCandidates,
 	})
 }

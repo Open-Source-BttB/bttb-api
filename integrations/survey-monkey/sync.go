@@ -28,6 +28,14 @@ type surveyQuestionMeta struct {
 }
 
 func ProcessRecentResponses(ctx context.Context, surveyID string, since time.Time) (SyncResult, error) {
+	orgConfig, err := smmodels.GetOrganizationConfig("default")
+	if err != nil {
+		return SyncResult{CandidateCapturedAt: map[string]string{}}, err
+	}
+	return ProcessResponsesWithinPeriod(ctx, surveyID, orgConfig.AccessToken, orgConfig.APIBaseURL, since, nil)
+}
+
+func ProcessResponsesWithinPeriod(ctx context.Context, surveyID string, accessToken string, apiBaseURL string, since time.Time, until *time.Time) (SyncResult, error) {
 	result := SyncResult{
 		CandidateCapturedAt: map[string]string{},
 	}
@@ -39,7 +47,7 @@ func ProcessRecentResponses(ctx context.Context, surveyID string, since time.Tim
 	}
 	result.SurveyID = strings.TrimSpace(surveyID)
 
-	apiClient, err := client.NewClientFromEnv()
+	apiClient, err := client.NewClient(accessToken, apiBaseURL)
 	if err != nil {
 		return result, err
 	}
@@ -77,6 +85,10 @@ func ProcessRecentResponses(ctx context.Context, surveyID string, since time.Tim
 				continue
 			}
 			respondentEmail = strings.ToLower(strings.TrimSpace(respondentEmail))
+
+			if until != nil && !capturedAt.IsZero() && capturedAt.After(until.UTC()) {
+				continue
+			}
 
 			if err := storeSurveyResponse(respondentEmail, responsePayload); err != nil {
 				log.Printf("SurveyMonkey: failed to store response for %s: %v", respondentEmail, err)
@@ -282,11 +294,12 @@ func isValidEmail(value string) bool {
 }
 
 func storeSurveyResponse(email string, payload json.RawMessage) error {
+	surveyID := strings.TrimSpace(gjson.GetBytes(payload, "survey_id").String())
 	responseID := strings.TrimSpace(gjson.GetBytes(payload, "response_id").String())
-	if responseID == "" {
+	if surveyID == "" || responseID == "" {
 		return nil
 	}
-	_, err := smmodels.UpsertSurveyResponseByEmail(email, responseID, payload)
+	_, err := smmodels.UpsertSurveyResponseByEmail(email, surveyID, responseID, payload)
 	return err
 }
 

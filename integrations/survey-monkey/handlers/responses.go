@@ -15,13 +15,15 @@ import (
 const defaultStartModifiedHours = 24
 
 func listResponses(c *gin.Context) {
-	apiClient, err := client.NewClientFromEnv()
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	apiClient, cfg, ok := resolveSurveyMonkeyClient(c)
+	if !ok {
 		return
 	}
 
 	surveyID := strings.TrimSpace(c.Query("survey_id"))
+	if surveyID == "" {
+		surveyID = strings.TrimSpace(cfg.SurveyID)
+	}
 	if surveyID == "" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "survey_id is required"})
 		return
@@ -50,9 +52,8 @@ func listResponses(c *gin.Context) {
 }
 
 func getResponseDetails(c *gin.Context) {
-	apiClient, err := client.NewClientFromEnv()
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	apiClient, cfg, ok := resolveSurveyMonkeyClient(c)
+	if !ok {
 		return
 	}
 
@@ -63,6 +64,9 @@ func getResponseDetails(c *gin.Context) {
 	}
 
 	surveyID := strings.TrimSpace(c.Query("survey_id"))
+	if surveyID == "" {
+		surveyID = strings.TrimSpace(cfg.SurveyID)
+	}
 	if surveyID == "" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "survey_id is required"})
 		return
@@ -77,9 +81,8 @@ func getResponseDetails(c *gin.Context) {
 }
 
 func getSurveyDetails(c *gin.Context) {
-	apiClient, err := client.NewClientFromEnv()
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	apiClient, _, ok := resolveSurveyMonkeyClient(c)
+	if !ok {
 		return
 	}
 
@@ -118,11 +121,9 @@ func getSurveyDetails(c *gin.Context) {
 	c.JSON(http.StatusOK, detail)
 }
 
-
 func listSurveyPages(c *gin.Context) {
-	apiClient, err := client.NewClientFromEnv()
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	apiClient, _, ok := resolveSurveyMonkeyClient(c)
+	if !ok {
 		return
 	}
 
@@ -141,9 +142,8 @@ func listSurveyPages(c *gin.Context) {
 }
 
 func listSurveyPageQuestions(c *gin.Context) {
-	apiClient, err := client.NewClientFromEnv()
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	apiClient, _, ok := resolveSurveyMonkeyClient(c)
+	if !ok {
 		return
 	}
 
@@ -163,9 +163,8 @@ func listSurveyPageQuestions(c *gin.Context) {
 }
 
 func listSurveyCollectors(c *gin.Context) {
-	apiClient, err := client.NewClientFromEnv()
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	apiClient, _, ok := resolveSurveyMonkeyClient(c)
+	if !ok {
 		return
 	}
 
@@ -184,9 +183,8 @@ func listSurveyCollectors(c *gin.Context) {
 }
 
 func listCollectorResponses(c *gin.Context) {
-	apiClient, err := client.NewClientFromEnv()
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	apiClient, _, ok := resolveSurveyMonkeyClient(c)
+	if !ok {
 		return
 	}
 
@@ -216,9 +214,8 @@ func listCollectorResponses(c *gin.Context) {
 }
 
 func listCollectorResponsesBulk(c *gin.Context) {
-	apiClient, err := client.NewClientFromEnv()
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	apiClient, _, ok := resolveSurveyMonkeyClient(c)
+	if !ok {
 		return
 	}
 
