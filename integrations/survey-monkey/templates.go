@@ -10,11 +10,16 @@ import (
 )
 
 type NewUserEmailData struct {
-	Email              string
-	RecommendationsURL string
-	UnsubscribeURL     string
-	Year               int
-	AppName            string
+	Email               string
+	RecommendationLinks []RecommendationLink
+	UnsubscribeURL      string
+	Year                int
+	AppName             string
+}
+
+type RecommendationLink struct {
+	Label string
+	URL   string
 }
 
 func GetNewUserEmailTemplate(params NewUserEmailData) (string, string, error) {
@@ -65,22 +70,30 @@ const newUserHTMLTemplate = `<!DOCTYPE html>
                         </td>
                     </tr>
                     <tr>
-                        <td style="padding: 40px 30px; background-color: #ffffff;">
+                        <td style="padding: 40px 30px; background-color: #ffffff; text-align: left;">
                             <p style="margin: 0 0 16px 0; font-size: 16px; line-height: 24px; color: #000000;">
                                 Hi,
                             </p>
-                            <p style="margin: 0 0 16px 0; font-size: 16px; line-height: 24px; color: #000000;">
-                                Click the button below to view recommendations from the BTTB Christian Analyst based on the survey data we have.
+                            {{if .RecommendationLinks}}
+                            <p style="margin: 0 0 16px 0; font-size: 16px; line-height: 24px; color: #000000; text-align: left;">
+                                Click {{if eq (len .RecommendationLinks) 1}}the link{{else}}the links{{end}} below to view your personalized recommendations from the Christian Analyst.
                             </p>
-                            <table role="presentation" border="0" cellspacing="0" cellpadding="0" style="margin: 0 auto;">
-                                <tr>
-                                    <td style="text-align: center;">
-                                        <a href="{{.RecommendationsURL}}" style="background-color: #D25E2A; color: #ffffff; display: inline-block; padding: 15px 30px; text-decoration: none; border-radius: 5px; font-weight: bold;">View Results</a>
-                                    </td>
-                                </tr>
-                            </table>
+                            <div style="text-align: left; margin: 8px 0 0 0;">
+                                {{range .RecommendationLinks}}
+                                <div style="margin: 16px 0 0 0;">
+                                    <a href="{{.URL}}" style="color: #D25E2A; text-decoration: underline; font-weight: bold;">
+                                        {{.Label}}
+                                    </a>
+                                </div>
+                                {{end}}
+                            </div>
+                            {{else}}
+                            <p style="margin: 0 0 16px 0; font-size: 16px; line-height: 24px; color: #000000; text-align: left;">
+                                View your survey-based recommendations from the Christian Analyst.
+                            </p>
+                            {{end}}
                             <p style="margin: 16px 0 0 0; font-size: 14px; line-height: 24px; color: #000000;">
-                                This login link will expire in 24 hours. Pease do not share, this sign-in is personal to you.
+                                {{if eq (len .RecommendationLinks) 1}}This link{{else}}These links{{end}} will expire in 24 hours. Please do not share, {{if eq (len .RecommendationLinks) 1}}link is{{else}}each link is{{end}} personal to you.
                             </p>
                         </td>
                     </tr>
@@ -106,11 +119,12 @@ const newUserTextTemplate = `Start Your Survey Results Analysis
 
 Hi,
 
-Click the button below to view recommendations from the BTTB Christian Analyst based on the survey data we have.
+{{if .RecommendationLinks}}{{if eq (len .RecommendationLinks) 1}}Click link below to view recommendations from the Christian Analyst based on the survey data we have.{{else}}Click links below to view recommendations from the Christian Analyst based on the survey data we have.{{end}}
 
-View Results:
-
-{{.RecommendationsURL}}
+{{range .RecommendationLinks}}
+- {{.Label}}: {{.URL}}
+{{end}}
+{{else}}View your survey-based recommendations from the Christian Analyst.{{end}}
 
 This login link will expire in 24 hours. Pease do not share, this sign-in is personal to you.
 

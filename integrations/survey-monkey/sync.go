@@ -63,9 +63,9 @@ func ProcessResponsesWithinPeriod(ctx context.Context, surveyID string, accessTo
 		return result, err
 	}
 
-	startModified := since.UTC().Format(time.RFC3339)
+	// startModified := since.UTC().Format(time.RFC3339)
 	opts := client.CollectorResponsesOptions{
-		StartModifiedAt: &startModified,
+		// StartModifiedAt: &startModified,
 	}
 	simple := true
 	opts.Simple = &simple
@@ -124,10 +124,6 @@ func syncSurveyDefinition(ctx context.Context, apiClient *client.Client, surveyI
 	if strings.TrimSpace(surveyName) == "" {
 		surveyName = surveyID
 	}
-	if _, err := smmodels.UpsertSurvey(surveyID, surveyName); err != nil {
-		return nil, "", err
-	}
-
 	detailQuestionMap := client.IndexSurveyDetailQuestions(detail)
 
 	pages, err := apiClient.ListSurveyPages(ctx, surveyID)

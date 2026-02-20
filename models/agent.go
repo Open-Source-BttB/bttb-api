@@ -23,7 +23,7 @@ type Agent struct {
 	UpdatedAt     time.Time `json:"updated_at"`
 }
 
-// Save inserts a new agent
+// Save inserts a new agent and optionally links it to a Survey Monkey survey.
 func (a *Agent) Save() error {
 	query := `
         INSERT INTO agents (creator_id, name, description, personality, intro, is_stock, is_public, is_marketplace)
@@ -46,9 +46,10 @@ func (a *Agent) Save() error {
 		personalityParam = sql.NullString{String: *a.Personality, Valid: true}
 	}
 
+	// Allow saving empty: missing or null intro → store NULL so system default is used
 	var introParam sql.NullString
-	if a.Intro != nil && *a.Intro != "" {
-		introParam = sql.NullString{String: *a.Intro, Valid: true}
+	if a.Intro != nil && strings.TrimSpace(*a.Intro) != "" {
+		introParam = sql.NullString{String: strings.TrimSpace(*a.Intro), Valid: true}
 	}
 
 	row := db.DB.QueryRow(query, creatorIDParam, a.Name, descriptionParam, personalityParam, introParam, a.IsStock, a.IsPublic, a.IsMarketplace)
@@ -86,9 +87,10 @@ func (a *Agent) Update() error {
 		personalityParam = sql.NullString{String: *a.Personality, Valid: true}
 	}
 
+	// Allow saving empty: missing or null intro → store NULL so system default is used
 	var introParam sql.NullString
-	if a.Intro != nil && *a.Intro != "" {
-		introParam = sql.NullString{String: *a.Intro, Valid: true}
+	if a.Intro != nil && strings.TrimSpace(*a.Intro) != "" {
+		introParam = sql.NullString{String: strings.TrimSpace(*a.Intro), Valid: true}
 	}
 
 	// Allow keeping existing flags when not provided; set Valid=true to update explicitly
@@ -106,7 +108,7 @@ func (a *Agent) Delete() error {
 	return err
 }
 
-// GetAgentByID fetches an agent by id
+// GetAgentByID fetches an agent by id (Survey Monkey config is not included; use GET /agents/:id/survey-monkey).
 func GetAgentByID(id string) (*Agent, error) {
 	row := db.DB.QueryRow(`
         SELECT a.id, a.creator_id, a.name, a.description, a.personality, a.intro, a.is_stock, a.is_public, a.is_marketplace, a.created_at, a.updated_at, al.alias

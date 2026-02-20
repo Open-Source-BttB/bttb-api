@@ -22,8 +22,12 @@ func TestListResponses(t *testing.T) {
 	if !cfg.IsActive {
 		t.Skip("SurveyMonkey organization config 'default' is inactive")
 	}
-	if cfg.AccessToken == "" || cfg.SurveyID == "" {
-		t.Skip("SurveyMonkey organization config is missing access_token or survey_id")
+	if cfg.AccessToken == "" {
+		t.Skip("SurveyMonkey organization config is missing access_token")
+	}
+	surveyID := os.Getenv("SURVEYMONKEY_SURVEY_ID")
+	if surveyID == "" {
+		t.Skip("SURVEYMONKEY_SURVEY_ID not set (use a survey ID from sm_surveys_to_agent or SurveyMonkey)")
 	}
 
 	since := time.Now().Add(-24 * time.Hour)
@@ -40,7 +44,7 @@ func TestListResponses(t *testing.T) {
 		t.Fatalf("failed to create client: %v", err)
 	}
 
-	responses, err := client.ListResponses(t.Context(), cfg.SurveyID, since)
+	responses, err := client.ListResponses(t.Context(), surveyID, since)
 	if err != nil {
 		t.Fatalf("ListResponses failed: %v", err)
 	}

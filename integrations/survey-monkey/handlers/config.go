@@ -6,6 +6,11 @@ import (
 
 func RegisterRoutes(router *gin.RouterGroup) {
 	group := router.Group("/integrations/survey-monkey")
+
+	group.GET("/organization", getOrganizationConfig)
+	group.GET("/agent-survey/:agent_id", getAgentSurveyAssociation)
+	group.POST("/agent-survey/:agent_id", postAgentSurveyAssociation)
+	group.DELETE("/agent-survey/:agent_id", deleteAgentSurveyAssociation)
 	group.GET("/surveys", listSurveys)
 	group.GET("/surveys/:survey_id", getSurveyDetails)
 	group.GET("/surveys/:survey_id/collectors", listSurveyCollectors)

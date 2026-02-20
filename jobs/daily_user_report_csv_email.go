@@ -32,8 +32,7 @@ func (j DailyUserReportCSVEmailJob) Execute() error {
 	}
 
 	ctx := reporting.WithPeriod(context.Background(), period)
-	// users, err := reporting.ListUserRegistrations(ctx, period)
-	users, err := reporting.ListAllUsers(ctx)
+	users, err := reporting.ListAllUsersIncludingUnconfirmed(ctx)
 	if err != nil {
 		log.Printf("Failed to load user registrations: %v", err)
 		return err

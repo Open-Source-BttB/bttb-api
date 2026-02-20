@@ -22,11 +22,12 @@ func main() {
 
 	up := flag.Bool("up", false, "Apply all pending migrations")
 	down := flag.Bool("down", false, "Rollback the last migration")
+	forceVer := flag.Int("force", -1, "Force set schema version (clears dirty state). Use after a failed migration, e.g. -force=16")
 	path := flag.String("path", "file://db/migrations", "Migrations path (e.g., file://db/migrations)")
 	flag.Parse()
 
-	if !*up && !*down {
-		log.Fatalf("Please provide one flag: -up or -down")
+	if !*up && !*down && *forceVer < 0 {
+		log.Fatalf("Please provide one flag: -up, -down, or -force=N")
 	}
 
 	dbURL := bdb.GetDbURL()
@@ -60,6 +61,13 @@ func main() {
 			log.Fatalf("Migration down failed: %v", err)
 		}
 		fmt.Println("Rolled back last migration.")
+		return
+	}
+	if *forceVer >= 0 {
+		if err := m.Force(*forceVer); err != nil {
+			log.Fatalf("Force version failed: %v", err)
+		}
+		fmt.Printf("Forced schema version to %d (dirty cleared).\n", *forceVer)
 		return
 	}
 }

@@ -181,3 +181,20 @@ func updateAuthenticatedUser(c *gin.Context) {
 
 	c.JSON(http.StatusOK, updatedUser)
 }
+
+// listUsers returns users for admin. By default only confirmed users; use ?include_unconfirmed=true for all.
+func listUsers(c *gin.Context) {
+	includeUnconfirmed := c.Query("include_unconfirmed") == "true" || c.Query("include_unconfirmed") == "1"
+	var users []models.User
+	var err error
+	if includeUnconfirmed {
+		users, err = models.ListAllUsersIncludingUnconfirmed()
+	} else {
+		users, err = models.ListAllUsers()
+	}
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to list users"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"users": users})
+}

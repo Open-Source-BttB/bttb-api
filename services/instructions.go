@@ -19,9 +19,7 @@ import (
 func BuildConversationInstructions(userID string, conversation *models.ChatConversation) (string, error) {
 	// Base personality from agent if present, otherwise default
 	basePersonality := templates.GeneralSystemPrompt
-	var agent *models.Agent
 	if ag, err := models.GetAgentByID(conversation.AgentID); err == nil && ag != nil {
-		agent = ag
 		if ag.Personality != nil && *ag.Personality != "" {
 			basePersonality = *ag.Personality
 		}
@@ -109,8 +107,8 @@ func BuildConversationInstructions(userID string, conversation *models.ChatConve
 		systemPrompt += surveyPrompt
 	}
 
-	// Add SurveyMonkey context for librarian service agent alias.
-	if agent != nil && agent.Alias != nil && strings.EqualFold(strings.TrimSpace(*agent.Alias), "analyst") {
+	// Add SurveyMonkey context when this agent has an association in sm_surveys_to_agent.
+	if _, err := smmodels.GetByAgentID(conversation.AgentID); err == nil {
 		if user != nil {
 			email := strings.TrimSpace(strings.ToLower(user.Email))
 			if email != "" {

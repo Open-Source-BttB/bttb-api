@@ -83,7 +83,7 @@ func formatTimeByColumn(value time.Time, col reporting.Column, location *time.Lo
 	switch col.Key {
 	case "report_date":
 		return value.Format("01/02/2006")
-	case "user_signup_date":
+	case "user_signup_date", "user_confirmed_at":
 		return value.Format("01/02/2006 15:04:05")
 	default:
 		return value.Format(time.RFC3339)

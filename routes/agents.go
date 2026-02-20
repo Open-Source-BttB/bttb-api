@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"log"
 	"net/http"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 )
@@ -87,6 +88,7 @@ type upsertAgentRequest struct {
 	Name          string  `json:"name"`
 	Description   *string `json:"description"`
 	Personality   *string `json:"personality"`
+	Intro         *string `json:"intro"`
 	IsStock       *bool   `json:"is_stock"`
 	IsPublic      *bool   `json:"is_public"`
 	IsMarketplace *bool   `json:"is_marketplace"`
@@ -118,10 +120,11 @@ func createAgent(c *gin.Context) {
 	agent := &models.Agent{
 		Name: req.Name,
 	}
-	// optional fields
+	// optional fields (missing or empty intro is stored as NULL → system default)
 	agent.CreatorID = &userID
 	agent.Description = req.Description
 	agent.Personality = req.Personality
+	agent.Intro = req.Intro
 	if req.IsStock != nil {
 		agent.IsStock = *req.IsStock
 	}
@@ -162,6 +165,12 @@ func updateAgent(c *gin.Context) {
 	if req.Personality != nil {
 		a.Personality = req.Personality
 	}
+	// Missing, null, or empty intro → clear in DB (NULL = use system default)
+	if req.Intro != nil && *req.Intro != "" && strings.TrimSpace(*req.Intro) != "" {
+		a.Intro = req.Intro
+	} else {
+		a.Intro = nil
+	}
 	if req.IsStock != nil {
 		a.IsStock = *req.IsStock
 	}
@@ -190,24 +199,29 @@ func deleteAgent(c *gin.Context) {
 	c.Status(http.StatusNoContent)
 }
 
-// getAgentConversations lists conversations for an agent belonging to the authenticated user
-func getAgentConversations(c *gin.Context) {
-	userIDValue, exists := c.Get("user_id")
-	if !exists {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "User ID not found in context"})
-		return
-	}
-	userID, ok := userIDValue.(string)
-	if !ok {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "User ID is not a string"})
-		return
-	}
+type upsertAgentSurveyMonkeyRequest struct {
+	SurveyID    string                 `json:"survey_id"`
+	OrgConfigID *int64                 `json:"org_config_id"`
+	Meta        map[string]interface{} `json:"meta"`
+}
 
-	agentID := c.Param("id")
-	items, err := models.GetAgentConversations(userID, agentID, 50)
-	if err != nil {
-		c.AbortWithError(http.StatusInternalServerError, err)
-		return
+func resolveAgentID(c *gin.Context) string {
+	id := strings.TrimSpace(c.Param("id"))
+	if id == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "agent id required"})
+		return ""
 	}
-	c.JSON(http.StatusOK, items)
+	if c.Query("is_alias") == "true" {
+		resolved, err := models.ResolveAlias("agent", id)
+		if err == sql.ErrNoRows {
+			c.JSON(http.StatusNotFound, gin.H{"error": "Agent alias not found"})
+			return ""
+		}
+		if err != nil {
+			c.AbortWithError(http.StatusInternalServerError, err)
+			return ""
+		}
+		return resolved
+	}
+	return id
 }

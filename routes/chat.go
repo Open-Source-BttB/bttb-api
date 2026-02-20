@@ -137,19 +137,6 @@ func turnResponse(c *gin.Context) {
 		}
 	}
 
-	// // Hardcode a Gemini model and provider example for testing purposes:
-	// modelParams = &models.ResolvedAiModelConfig{
-	// 	ID:           0,
-	// 	AIModelID:    0,
-	// 	AgentID:      conversation.AgentID,
-	// 	ModelID:      "gemini-3-flash-preview",
-	// 	ProviderName: "googlegenai",
-	// 	Parameters:   json.RawMessage(`{}`),
-	// }
-
-	fmt.Println("modelParams: ", modelParams)
-	fmt.Println("paramMap: ", paramMap)
-
 	// Create provider based on resolved provider name
 	var provider core.Provider
 	provider, err = createProviderFromConfig(ctx, modelParams, &logger)

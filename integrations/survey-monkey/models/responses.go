@@ -43,6 +43,7 @@ type SurveyResponseContext struct {
 type SurveyResponseCandidate struct {
 	Email      string    `json:"email"`
 	SurveyID   string    `json:"survey_id"`
+	ResponseID string    `json:"response_id"`
 	SurveyName string    `json:"survey_name"`
 	CapturedAt time.Time `json:"captured_at"`
 }
@@ -63,15 +64,17 @@ func GetSurveyResponseByEmail(email string) (*SurveyResponse, error) {
 }
 
 func UpsertSurveyResponseByEmail(email string, surveyID string, responseID string, payload json.RawMessage) (*SurveyResponse, error) {
+	capturedAt := extractCapturedAtFromPayload(payload)
 	row := db.DB.QueryRow(`
-		INSERT INTO sm_survey_responses (user_email, survey_id, response_id, response_json)
-		VALUES ($1, $2, $3, $4)
+		INSERT INTO sm_survey_responses (user_email, survey_id, response_id, response_json, captured_at)
+		VALUES ($1, $2, $3, $4, $5)
 		ON CONFLICT (user_email, survey_id, response_id)
 		DO UPDATE SET
 			response_json = EXCLUDED.response_json,
+			captured_at = COALESCE(EXCLUDED.captured_at, sm_survey_responses.captured_at),
 			updated_at = NOW()
 		RETURNING id, created_at, updated_at
-	`, email, surveyID, responseID, payload)
+	`, email, surveyID, responseID, payload, capturedAt)
 	var r SurveyResponse
 	r.UserEmail = email
 	r.SurveyID = surveyID
@@ -81,6 +84,19 @@ func UpsertSurveyResponseByEmail(email string, surveyID string, responseID strin
 		return nil, err
 	}
 	return &r, nil
+}
+
+func extractCapturedAtFromPayload(payload json.RawMessage) *time.Time {
+	s := strings.TrimSpace(gjson.GetBytes(payload, "captured_at").String())
+	if s == "" {
+		return nil
+	}
+	t, err := time.Parse(time.RFC3339, s)
+	if err != nil {
+		return nil
+	}
+	utc := t.UTC()
+	return &utc
 }
 
 func SurveyResponseExists(email string) (bool, error) {
@@ -127,7 +143,7 @@ func GetSurveyResponseContextByEmail(email string) (*SurveyResponseContext, erro
 	}, nil
 }
 
-func GetSurveyResponseContextByEmails(emails []string) (map[string]SurveyResponseCandidate, error) {
+func GetSurveyResponseContextByEmails(emails []string, surveyIDs []string) (map[string]SurveyResponseCandidate, error) {
 	if len(emails) == 0 {
 		return map[string]SurveyResponseCandidate{}, nil
 	}
@@ -143,17 +159,27 @@ func GetSurveyResponseContextByEmails(emails []string) (map[string]SurveyRespons
 		return map[string]SurveyResponseCandidate{}, nil
 	}
 
-	rows, err := db.DB.Query(`
+	query := `
 		SELECT DISTINCT ON (LOWER(TRIM(r.user_email)))
 			LOWER(TRIM(r.user_email)) AS email,
 			r.survey_id,
+			r.response_id,
 			COALESCE(s.survey_name, r.survey_id, '') AS survey_name,
-			r.created_at
+			COALESCE(r.captured_at, r.created_at) AS captured_at
 		FROM sm_survey_responses r
 		LEFT JOIN sm_surveys s ON s.survey_id = r.survey_id
 		WHERE LOWER(TRIM(r.user_email)) = ANY($1)
-		ORDER BY LOWER(TRIM(r.user_email)), r.created_at DESC, r.id DESC
-	`, pq.Array(normalized))
+	`
+	args := []interface{}{pq.Array(normalized)}
+	if len(surveyIDs) > 0 {
+		query += ` AND r.survey_id = ANY($2)`
+		args = append(args, pq.Array(surveyIDs))
+	}
+	query += `
+		ORDER BY LOWER(TRIM(r.user_email)), COALESCE(r.captured_at, r.created_at) DESC NULLS LAST, r.id DESC
+	`
+
+	rows, err := db.DB.Query(query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -164,7 +190,7 @@ func GetSurveyResponseContextByEmails(emails []string) (map[string]SurveyRespons
 		var c SurveyResponseCandidate
 		var surveyID sql.NullString
 		var surveyName sql.NullString
-		if err := rows.Scan(&c.Email, &surveyID, &surveyName, &c.CapturedAt); err != nil {
+		if err := rows.Scan(&c.Email, &surveyID, &c.ResponseID, &surveyName, &c.CapturedAt); err != nil {
 			return nil, err
 		}
 		if surveyID.Valid {
@@ -181,26 +207,78 @@ func GetSurveyResponseContextByEmails(emails []string) (map[string]SurveyRespons
 	return candidates, nil
 }
 
-func ListSurveyResponsesNewCandidates(limit int, offset int) ([]SurveyResponseCandidate, error) {
+// GetSurveyResponsesByEmails returns all survey responses for each email (not just latest).
+func GetSurveyResponsesByEmails(emails []string) (map[string][]SurveyResponseCandidate, error) {
+	if len(emails) == 0 {
+		return map[string][]SurveyResponseCandidate{}, nil
+	}
+	normalized := make([]string, 0, len(emails))
+	for _, email := range emails {
+		email = strings.ToLower(strings.TrimSpace(email))
+		if email != "" {
+			normalized = append(normalized, email)
+		}
+	}
+	if len(normalized) == 0 {
+		return map[string][]SurveyResponseCandidate{}, nil
+	}
+
+	rows, err := db.DB.Query(`
+		SELECT
+			LOWER(TRIM(r.user_email)) AS email,
+			r.survey_id,
+			r.response_id,
+			COALESCE(s.survey_name, r.survey_id, '') AS survey_name,
+			COALESCE(r.captured_at, r.created_at) AS captured_at
+		FROM sm_survey_responses r
+		LEFT JOIN sm_surveys s ON s.survey_id = r.survey_id
+		WHERE LOWER(TRIM(r.user_email)) = ANY($1)
+		ORDER BY LOWER(TRIM(r.user_email)), COALESCE(r.captured_at, r.created_at) DESC NULLS LAST, r.id DESC
+	`, pq.Array(normalized))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make(map[string][]SurveyResponseCandidate)
+	for rows.Next() {
+		var c SurveyResponseCandidate
+		var surveyID sql.NullString
+		var responseID sql.NullString
+		var surveyName sql.NullString
+		if err := rows.Scan(&c.Email, &surveyID, &responseID, &surveyName, &c.CapturedAt); err != nil {
+			return nil, err
+		}
+		if surveyID.Valid {
+			c.SurveyID = surveyID.String
+		}
+		if responseID.Valid {
+			c.ResponseID = responseID.String
+		}
+		if surveyName.Valid {
+			c.SurveyName = surveyName.String
+		}
+		out[c.Email] = append(out[c.Email], c)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func ListSurveyResponsesNewCandidates(limit int, offset int, surveyIDs []string) ([]SurveyResponseCandidate, error) {
 	if limit <= 0 {
 		limit = 500
 	}
 	if offset < 0 {
 		offset = 0
 	}
+	// When surveyIDs is empty, caller expects no candidates (e.g. analyzer survey not configured)
+	if len(surveyIDs) == 0 {
+		return nil, nil
+	}
 
-	rows, err := db.DB.Query(`
-		SELECT
-			x.email,
-			x.survey_id,
-			COALESCE(s.survey_name, x.survey_id, '') AS survey_name,
-			x.created_at
-		FROM (
-			SELECT DISTINCT ON (LOWER(TRIM(r.user_email)))
-				LOWER(TRIM(r.user_email)) AS email,
-				r.survey_id,
-				r.created_at
-			FROM sm_survey_responses r
+	innerWhere := `
 			WHERE NOT EXISTS (
 				SELECT 1
 				FROM users u
@@ -211,12 +289,37 @@ func ListSurveyResponsesNewCandidates(limit int, offset int) ([]SurveyResponseCa
 				FROM email_hashes eh
 				WHERE LOWER(TRIM(eh.email)) = LOWER(TRIM(r.user_email))
 			)
-			ORDER BY LOWER(TRIM(r.user_email)), r.created_at DESC, r.id DESC
+	`
+	innerOrder := "ORDER BY LOWER(TRIM(r.user_email)), COALESCE(r.captured_at, r.created_at) DESC NULLS LAST, r.id DESC"
+	args := []interface{}{limit, offset}
+	argIdx := 3
+	if len(surveyIDs) > 0 {
+		innerWhere += fmt.Sprintf(` AND r.survey_id = ANY($%d)`, argIdx)
+		args = append(args, pq.Array(surveyIDs))
+		argIdx++
+	}
+
+	query := fmt.Sprintf(`
+		SELECT
+			x.email,
+			x.survey_id,
+			COALESCE(s.survey_name, x.survey_id, '') AS survey_name,
+			x.captured_at
+		FROM (
+			SELECT DISTINCT ON (LOWER(TRIM(r.user_email)))
+				LOWER(TRIM(r.user_email)) AS email,
+				r.survey_id,
+				COALESCE(r.captured_at, r.created_at) AS captured_at
+			FROM sm_survey_responses r
+			%s
+			%s
 		) x
 		LEFT JOIN sm_surveys s ON s.survey_id = x.survey_id
 		ORDER BY x.email
 		LIMIT $1 OFFSET $2
-	`, limit, offset)
+	`, innerWhere, innerOrder)
+
+	rows, err := db.DB.Query(query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -232,6 +335,71 @@ func ListSurveyResponsesNewCandidates(limit int, offset int) ([]SurveyResponseCa
 		}
 		if surveyID.Valid {
 			c.SurveyID = surveyID.String
+		}
+		if surveyName.Valid {
+			c.SurveyName = surveyName.String
+		}
+		candidates = append(candidates, c)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return candidates, nil
+}
+
+// ListSurveyResponsesNewCandidatesAll returns responses for emails that have at least one
+// row in sm_survey_responses and either have no user row or have a user with confirmed_at IS NULL.
+// email_hashes is not used so we can re-send the new-user email until they confirm or unsubscribe.
+func ListSurveyResponsesNewCandidatesAll(limit int, offset int) ([]SurveyResponseCandidate, error) {
+	if limit <= 0 {
+		limit = 500
+	}
+	if offset < 0 {
+		offset = 0
+	}
+
+	rows, err := db.DB.Query(`
+		SELECT
+			LOWER(TRIM(r.user_email)) AS email,
+			r.survey_id,
+			r.response_id,
+			COALESCE(s.survey_name, r.survey_id, '') AS survey_name,
+			COALESCE(r.captured_at, r.created_at) AS captured_at
+		FROM sm_survey_responses r
+		LEFT JOIN sm_surveys s ON s.survey_id = r.survey_id
+		WHERE (
+			NOT EXISTS (
+				SELECT 1 FROM users u
+				WHERE LOWER(TRIM(u.email)) = LOWER(TRIM(r.user_email))
+			)
+			OR EXISTS (
+				SELECT 1 FROM users u
+				WHERE LOWER(TRIM(u.email)) = LOWER(TRIM(r.user_email))
+				AND u.confirmed_at IS NULL
+			)
+		)
+		ORDER BY LOWER(TRIM(r.user_email)), COALESCE(r.captured_at, r.created_at) DESC NULLS LAST, r.id DESC
+		LIMIT $1 OFFSET $2
+	`, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	candidates := make([]SurveyResponseCandidate, 0)
+	for rows.Next() {
+		var c SurveyResponseCandidate
+		var surveyID sql.NullString
+		var responseID sql.NullString
+		var surveyName sql.NullString
+		if err := rows.Scan(&c.Email, &surveyID, &responseID, &surveyName, &c.CapturedAt); err != nil {
+			return nil, err
+		}
+		if surveyID.Valid {
+			c.SurveyID = surveyID.String
+		}
+		if responseID.Valid {
+			c.ResponseID = responseID.String
 		}
 		if surveyName.Valid {
 			c.SurveyName = surveyName.String

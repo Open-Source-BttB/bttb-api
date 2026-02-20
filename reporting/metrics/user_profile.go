@@ -28,6 +28,7 @@ func (m *UserProfileMetric) Columns() []reporting.Column {
 		{Key: "user_first_name", Label: "User F. Name", Type: reporting.ColumnTypeString},
 		{Key: "user_last_name", Label: "User L. Name", Type: reporting.ColumnTypeString},
 		{Key: "user_signup_date", Label: "User Signup Date", Type: reporting.ColumnTypeDate},
+		{Key: "user_confirmed_at", Label: "Confirmed At", Type: reporting.ColumnTypeDate},
 	}
 }
 
@@ -44,7 +45,7 @@ func (m *UserProfileMetric) Compute(ctx context.Context, users []reporting.UserI
 
 	rows, err := conn.QueryContext(
 		ctx,
-		`SELECT id, email, first_name, last_name, created_at
+		`SELECT id, email, first_name, last_name, created_at, confirmed_at
 		FROM users
 		WHERE id = ANY($1)`,
 		pq.Array(toUserIDs(users)),
@@ -56,14 +57,15 @@ func (m *UserProfileMetric) Compute(ctx context.Context, users []reporting.UserI
 
 	for rows.Next() {
 		var (
-			id        string
-			email     string
-			firstName sql.NullString
-			lastName  sql.NullString
-			createdAt sql.NullTime
+			id          string
+			email       string
+			firstName   sql.NullString
+			lastName    sql.NullString
+			createdAt   sql.NullTime
+			confirmedAt sql.NullTime
 		)
 
-		if err := rows.Scan(&id, &email, &firstName, &lastName, &createdAt); err != nil {
+		if err := rows.Scan(&id, &email, &firstName, &lastName, &createdAt, &confirmedAt); err != nil {
 			return nil, err
 		}
 
@@ -79,6 +81,11 @@ func (m *UserProfileMetric) Compute(ctx context.Context, users []reporting.UserI
 		}
 		if createdAt.Valid {
 			data["user_signup_date"] = createdAt.Time
+		}
+		if confirmedAt.Valid {
+			data["user_confirmed_at"] = confirmedAt.Time
+		} else {
+			data["user_confirmed_at"] = nil
 		}
 
 		result[reporting.UserID(id)] = data

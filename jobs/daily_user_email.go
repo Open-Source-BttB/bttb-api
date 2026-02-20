@@ -2,9 +2,11 @@ package jobs
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"log"
+	"net/url"
 	"strings"
 	"time"
 
@@ -22,22 +24,25 @@ const acquisitionSourceSurveyMonkey = "survey_monkey"
 const recommendationsRedirectPath = "/survey-recommendations"
 
 var (
-	listUsersBatchFn                          = models.ListUsersBatch
+	listUsersBatchFn                         = models.ListUsersBatch
 	loadEmailUnsubscribedCategoryMapForUsers = models.LoadEmailUnsubscribedCategoryMapForUsers
-	getSurveyResponseContextByEmailsFn        = smmodels.GetSurveyResponseContextByEmails
-	listSurveyResponsesNewCandidatesFn        = smmodels.ListSurveyResponsesNewCandidates
-	generateHashFn                            = utils.GenerateHash
-	saveEmailHashFn                           = func(emailHash *models.EmailHash) error { return emailHash.Save() }
-	generateUnsubscribeTokenFn                = utils.GenerateUnsubscribeToken
-	generateMagicLinkFn                       = utils.GenerateMagicLink
-	generateMagicLinkWithRedirectFn           = utils.GenerateMagicLinkWithRedirect
-	generateUnsubscribeLinkFn                 = utils.GenerateUnsubscribeLink
-	getDailyAuthEmailTemplateFn               = templates.GetDailyAuthEmailTemplate
-	getNewUserEmailTemplateFn                 = surveymonkey.GetNewUserEmailTemplate
-	sendEmailJobWithTemplateFn                = SendEmailJobWithTemplate
+	getSurveyResponsesByEmailsFn             = smmodels.GetSurveyResponsesByEmails
+	listSurveyResponsesNewCandidatesAllFn    = smmodels.ListSurveyResponsesNewCandidatesAll
+	listSurveyAgentLinksBySurveyIDsFn        = smmodels.ListSurveyAgentLinksBySurveyIDs
+	getUserByEmailFn                         = models.GetUserByEmail
+	saveUserFn                               = func(u *models.User) error { return u.Save() }
+	generateHashFn                           = utils.GenerateHash
+	saveEmailHashFn                          = func(emailHash *models.EmailHash) error { return emailHash.Save() }
+	generateUnsubscribeTokenFn               = utils.GenerateUnsubscribeToken
+	generateMagicLinkFn                      = utils.GenerateMagicLink
+	generateMagicLinkWithRedirectFn          = utils.GenerateMagicLinkWithRedirect
+	generateUnsubscribeLinkFn                = utils.GenerateUnsubscribeLink
+	getDailyAuthEmailTemplateFn              = templates.GetDailyAuthEmailTemplate
+	getNewUserEmailTemplateFn                = surveymonkey.GetNewUserEmailTemplate
+	sendEmailJobWithTemplateFn               = SendEmailJobWithTemplate
 )
 
-// Execute implements the Job interface for DailyUserEmailJob
+// Execute runs the daily email job: confirmed users first (daily reminder), then new candidates (new-user email until they confirm).
 func (j DailyUserEmailJob) Execute() error {
 	log.Println("Starting daily user email job...")
 
@@ -48,167 +53,202 @@ func (j DailyUserEmailJob) Execute() error {
 	}
 
 	const batchSize = 500
-	offset := 0
-	emailsSent := 0
-	emailsFailed := 0
+	var totalSent, totalFailed int
 
-	for {
-		users, err := listUsersBatchFn(batchSize, offset)
-		log.Printf("Got %d users for daily email job", len(users))
-		for _, user := range users {
-			log.Printf("User %s", user.Email)
-		}
+	for offset := 0; ; offset += batchSize {
+		sent, failed, n, err := processConfirmedUsersBatch(appUrlApi, offset, batchSize)
 		if err != nil {
-			log.Printf("Failed to get users for daily email job: %v", err)
 			return err
 		}
-
-		if len(users) == 0 {
-			if offset == 0 {
-				log.Println("No users found for daily email job")
-			}
+		totalSent += sent
+		totalFailed += failed
+		if n == 0 {
 			break
 		}
-
-		userIDs := make([]string, 0, len(users))
-		for _, user := range users {
-			userIDs = append(userIDs, user.ID)
-		}
-
-		unsubscribedMap, err := loadEmailUnsubscribedCategoryMapForUsers(userIDs)
-		if err != nil {
-			log.Printf("Failed to load unsubscribe preferences: %v", err)
-			return err
-		}
-
-		eligibleUsers := make([]models.User, 0, len(users))
-		eligibleEmails := make([]string, 0, len(users))
-		for _, user := range users {
-			if userCategories, ok := unsubscribedMap[user.ID]; ok {
-				if _, found := userCategories[models.EmailCategoryNotification]; found {
-					continue
-				}
-			}
-			eligibleUsers = append(eligibleUsers, user)
-			eligibleEmails = append(eligibleEmails, user.Email)
-		}
-
-		batchSurveyDetails := make(map[string]smmodels.SurveyResponseCandidate)
-		if len(eligibleEmails) > 0 {
-			batchSurveyDetails, err = getSurveyResponseContextByEmailsFn(eligibleEmails)
-			if err != nil {
-				log.Printf("SurveyMonkey batch candidates query failed: %v", err)
-				return err
-			}
-		}
-
-		for _, user := range eligibleUsers {
-			log.Printf("Processing user %s", user.Email)
-			userEmail := strings.ToLower(strings.TrimSpace(user.Email))
-			detail, hadSurveyResponse := batchSurveyDetails[userEmail]
-
-			// Generate magic link for this user
-			hash, err := generateHashFn(32)
-			if err != nil {
-				log.Printf("Failed to generate hash for user %s: %v", user.Email, err)
-				emailsFailed++
-				continue
-			}
-
-			// Create email hash record
-			emailHash := models.EmailHash{
-				Email:     user.Email,
-				Hash:      hash,
-				ExpiresAt: time.Now().Add(time.Duration(templates.EXPIRATION_TIME_HOURS) * time.Hour),
-			}
-			if hadSurveyResponse {
-				source := acquisitionSourceSurveyMonkey
-				emailHash.AcquisitionSource = &source
-				capturedAt := ""
-				if !detail.CapturedAt.IsZero() {
-					capturedAt = detail.CapturedAt.UTC().Format(time.RFC3339)
-				}
-				emailHash.AcquisitionMetadata = buildSurveyMonkeyAcquisitionMetadata(detail.SurveyID, detail.SurveyName, capturedAt)
-			}
-
-			if err := saveEmailHashFn(&emailHash); err != nil {
-				log.Printf("Failed to save email hash for user %s: %v", user.Email, err)
-				emailsFailed++
-				continue
-			}
-
-			// Generate magic link
-			magicLink := generateMagicLinkFn(emailHash.Hash, appUrlApi)
-
-			unsubscribeToken, err := generateUnsubscribeTokenFn(user.Email, models.EmailCategoryNotification)
-			if err != nil {
-				log.Printf("Failed to generate unsubscribe token for user %s: %v", user.Email, err)
-				emailsFailed++
-				continue
-			}
-			unsubscribeLink := generateUnsubscribeLinkFn(unsubscribeToken, appUrlApi)
-			recommendationsURL := ""
-			if hadSurveyResponse {
-				recommendationsURL = generateMagicLinkWithRedirectFn(emailHash.Hash, appUrlApi, recommendationsRedirectPath)
-			}
-
-			// Generate email content using daily auth template
-			emailData := templates.LoginEmailData{
-				Name:               user.FirstName,
-				LoginURL:           magicLink,
-				UnsubscribeURL:     unsubscribeLink,
-				RecommendationsURL: recommendationsURL,
-			}
-
-			htmlContent, textContent, err := getDailyAuthEmailTemplateFn(emailData)
-			if err != nil {
-				log.Printf("Failed to generate email template for user %s: %v", user.Email, err)
-				emailsFailed++
-				continue
-			}
-
-			log.Printf("Sending email to %s", user.Email)
-
-			subject := "🙏 Daily Reminder - BTTB Spiritual Fitness Workout"
-			// Send email in background
-			sendEmailJobWithTemplateFn(user.Email, subject, textContent, htmlContent)
-			emailsSent++
-		}
-
-		offset += batchSize
 	}
 
-	newUsersOffset := 0
-	for {
-		newUserCandidates, err := listSurveyResponsesNewCandidatesFn(batchSize, newUsersOffset)
+	for newOffset := 0; ; newOffset += batchSize {
+		sent, n, err := processNewCandidatesBatch(appUrlApi, newOffset, batchSize)
 		if err != nil {
-			log.Printf("SurveyMonkey new-user candidates query failed: %v", err)
 			return err
 		}
-		if len(newUserCandidates) == 0 {
+		totalSent += sent
+		if n == 0 {
 			break
 		}
-
-		remaining := make([]string, 0, len(newUserCandidates))
-		remainingDetails := make(map[string]smmodels.SurveyResponseCandidate, len(newUserCandidates))
-		for _, c := range newUserCandidates {
-			email := strings.ToLower(strings.TrimSpace(c.Email))
-			if email == "" {
-				continue
-			}
-			remaining = append(remaining, email)
-			remainingDetails[email] = c
-		}
-		if len(remaining) > 0 {
-			emailsSent++
-			sendSurveyMonkeyNewUserEmails(appUrlApi, remaining, remainingDetails)
-		}
-
-		newUsersOffset += batchSize
 	}
 
-	log.Printf("Daily user email job completed: %d emails sent, %d failed", emailsSent, emailsFailed)
+	log.Printf("Daily user email job completed: %d emails sent, %d failed", totalSent, totalFailed)
 	return nil
+}
+
+// processConfirmedUsersBatch lists confirmed users for the batch, filters by unsubscribe prefs,
+// loads survey details and agent links, and sends daily reminder emails. Returns sent, failed, userCount, err.
+func processConfirmedUsersBatch(appUrlApi string, offset, batchSize int) (sent, failed, userCount int, err error) {
+	users, err := listUsersBatchFn(batchSize, offset)
+	if err != nil {
+		log.Printf("Failed to get users for daily email job: %v", err)
+		return 0, 0, 0, err
+	}
+	if len(users) == 0 {
+		return 0, 0, 0, nil
+	}
+	userCount = len(users)
+
+	userIDs := make([]string, 0, len(users))
+	for _, u := range users {
+		userIDs = append(userIDs, u.ID)
+	}
+	unsubscribedMap, err := loadEmailUnsubscribedCategoryMapForUsers(userIDs)
+	if err != nil {
+		log.Printf("Failed to load unsubscribe preferences: %v", err)
+		return 0, 0, userCount, err
+	}
+
+	eligibleUsers := make([]models.User, 0, len(users))
+	eligibleEmails := make([]string, 0, len(users))
+	for _, u := range users {
+		if cats, ok := unsubscribedMap[u.ID]; ok {
+			if _, found := cats[models.EmailCategoryNotification]; found {
+				continue
+			}
+		}
+		eligibleUsers = append(eligibleUsers, u)
+		eligibleEmails = append(eligibleEmails, u.Email)
+	}
+	if len(eligibleUsers) == 0 {
+		return 0, 0, userCount, nil
+	}
+
+	batchSurveyDetails, err := getSurveyResponsesByEmailsFn(eligibleEmails)
+	if err != nil {
+		log.Printf("SurveyMonkey batch responses query failed: %v", err)
+		return 0, 0, userCount, err
+	}
+	surveyIDs := uniqueSurveyIDsFromResponseGroups(batchSurveyDetails)
+	surveyAgentLinks := map[string][]smmodels.SurveyAgentLink{}
+	if len(surveyIDs) > 0 {
+		surveyAgentLinks, err = listSurveyAgentLinksBySurveyIDsFn(surveyIDs)
+		if err != nil {
+			log.Printf("SurveyMonkey survey-agent links query failed: %v", err)
+			return 0, 0, userCount, err
+		}
+	}
+
+	for _, user := range eligibleUsers {
+		s, f := sendDailyEmailForConfirmedUser(appUrlApi, user, batchSurveyDetails, surveyAgentLinks)
+		sent += s
+		failed += f
+	}
+	return sent, failed, userCount, nil
+}
+
+// sendDailyEmailForConfirmedUser sends one daily reminder email for a confirmed user. Returns 1,0 on success or 0,1 on failure.
+func sendDailyEmailForConfirmedUser(appUrlApi string, user models.User, batchSurveyDetails map[string][]smmodels.SurveyResponseCandidate, surveyAgentLinks map[string][]smmodels.SurveyAgentLink) (sent, failed int) {
+	userEmail := strings.ToLower(strings.TrimSpace(user.Email))
+	details := batchSurveyDetails[userEmail]
+
+	hash, err := generateHashFn(32)
+	if err != nil {
+		log.Printf("Failed to generate hash for user %s: %v", user.Email, err)
+		return 0, 1
+	}
+	emailHash := models.EmailHash{
+		Email:     user.Email,
+		Hash:      hash,
+		ExpiresAt: time.Now().Add(time.Duration(templates.EXPIRATION_TIME_HOURS) * time.Hour),
+	}
+	recommendationLinks := buildRecommendationLinks(emailHash.Hash, appUrlApi, details, surveyAgentLinks)
+	hadSurveyResponse := len(recommendationLinks) > 0
+	if hadSurveyResponse {
+		source := acquisitionSourceSurveyMonkey
+		emailHash.AcquisitionSource = &source
+		capturedAt := ""
+		if len(details) > 0 {
+			first := details[0]
+			if !first.CapturedAt.IsZero() {
+				capturedAt = first.CapturedAt.UTC().Format(time.RFC3339)
+			}
+			if len(recommendationLinks) > 0 {
+				emailHash.AcquisitionMetadata = buildSurveyMonkeyAcquisitionMetadata(first.SurveyID, first.ResponseID, first.SurveyName, recommendationLinks[0].AgentID, capturedAt)
+			}
+		}
+	}
+	if err := saveEmailHashFn(&emailHash); err != nil {
+		log.Printf("Failed to save email hash for user %s: %v", user.Email, err)
+		return 0, 1
+	}
+	magicLink := generateMagicLinkFn(emailHash.Hash, appUrlApi)
+	unsubscribeToken, err := generateUnsubscribeTokenFn(user.Email, models.EmailCategoryNotification)
+	if err != nil {
+		log.Printf("Failed to generate unsubscribe token for user %s: %v", user.Email, err)
+		return 0, 1
+	}
+	unsubscribeLink := generateUnsubscribeLinkFn(unsubscribeToken, appUrlApi)
+	templateLinks := make([]templates.RecommendationLink, 0, len(recommendationLinks))
+	for _, link := range recommendationLinks {
+		templateLinks = append(templateLinks, templates.RecommendationLink{Label: link.Label, URL: link.URL})
+	}
+	emailData := templates.LoginEmailData{
+		Name:                user.FirstName,
+		LoginURL:            magicLink,
+		UnsubscribeURL:      unsubscribeLink,
+		RecommendationLinks: templateLinks,
+	}
+	htmlContent, textContent, err := getDailyAuthEmailTemplateFn(emailData)
+	if err != nil {
+		log.Printf("Failed to generate email template for user %s: %v", user.Email, err)
+		return 0, 1
+	}
+	log.Printf("Sending email to %s", user.Email)
+	sendEmailJobWithTemplateFn(user.Email, "🙏 Daily Reminder - BTTB Spiritual Fitness Workout", textContent, htmlContent)
+	return 1, 0
+}
+
+// processNewCandidatesBatch lists emails that have survey responses but no user or unconfirmed user,
+// ensures pending user records, and sends new-user emails. Returns sent count, candidate count, err.
+func processNewCandidatesBatch(appUrlApi string, offset, batchSize int) (sent, candidateCount int, err error) {
+	candidates, err := listSurveyResponsesNewCandidatesAllFn(batchSize, offset)
+	if err != nil {
+		log.Printf("SurveyMonkey new-user candidates query failed: %v", err)
+		return 0, 0, err
+	}
+	if len(candidates) == 0 {
+		return 0, 0, nil
+	}
+	candidateCount = len(candidates)
+
+	emails := make([]string, 0, len(candidates))
+	detailsByEmail := make(map[string][]smmodels.SurveyResponseCandidate)
+	for _, c := range candidates {
+		email := strings.ToLower(strings.TrimSpace(c.Email))
+		if email == "" {
+			continue
+		}
+		if _, exists := detailsByEmail[email]; !exists {
+			emails = append(emails, email)
+		}
+		detailsByEmail[email] = append(detailsByEmail[email], c)
+	}
+	if len(emails) == 0 {
+		return 0, candidateCount, nil
+	}
+
+	surveyIDs := uniqueSurveyIDsFromResponseGroups(detailsByEmail)
+	surveyAgentLinks := map[string][]smmodels.SurveyAgentLink{}
+	if len(surveyIDs) > 0 {
+		surveyAgentLinks, err = listSurveyAgentLinksBySurveyIDsFn(surveyIDs)
+		if err != nil {
+			log.Printf("SurveyMonkey survey-agent links query failed (new candidates): %v", err)
+			return 0, candidateCount, err
+		}
+	}
+	for _, email := range emails {
+		if err := ensurePendingSurveyUser(email, detailsByEmail[email]); err != nil {
+			log.Printf("SurveyMonkey: failed to ensure pending user for %s: %v", email, err)
+		}
+	}
+	return sendSurveyMonkeyNewUserEmails(appUrlApi, emails, detailsByEmail, surveyAgentLinks), candidateCount, nil
 }
 
 // ScheduleDailyUserEmail schedules the daily user email job to run at 9 AM UTC
@@ -238,7 +278,98 @@ func ScheduleDailyUserEmailTest(scheduler *Scheduler) error {
 	})
 }
 
-func sendSurveyMonkeyNewUserEmails(appUrlApi string, candidates []string, candidateDetails map[string]smmodels.SurveyResponseCandidate) {
+type recommendationLinkWithAgent struct {
+	Label      string
+	URL        string
+	AgentID    string
+	SurveyID   string
+	ResponseID string
+}
+
+func uniqueSurveyIDsFromResponseGroups(groups map[string][]smmodels.SurveyResponseCandidate) []string {
+	seen := map[string]bool{}
+	ids := make([]string, 0)
+	for _, responses := range groups {
+		for _, response := range responses {
+			surveyID := strings.TrimSpace(response.SurveyID)
+			if surveyID == "" || seen[surveyID] {
+				continue
+			}
+			seen[surveyID] = true
+			ids = append(ids, surveyID)
+		}
+	}
+	return ids
+}
+
+func buildRecommendationLinks(hash string, appUrlApi string, details []smmodels.SurveyResponseCandidate, surveyAgentLinks map[string][]smmodels.SurveyAgentLink) []recommendationLinkWithAgent {
+	links := make([]recommendationLinkWithAgent, 0)
+	for _, detail := range details {
+		agentLinks := surveyAgentLinks[detail.SurveyID]
+		for _, agentLink := range agentLinks {
+			label := strings.TrimSpace(agentLink.ButtonLabel)
+			if label == "" {
+				label = "View Results"
+			}
+			redirectPath := buildRecommendationsRedirectPath(agentLink.AgentID)
+			links = append(links, recommendationLinkWithAgent{
+				Label:      label,
+				URL:        generateMagicLinkWithRedirectFn(hash, appUrlApi, redirectPath),
+				AgentID:    agentLink.AgentID,
+				SurveyID:   detail.SurveyID,
+				ResponseID: detail.ResponseID,
+			})
+		}
+	}
+	return links
+}
+
+func buildRecommendationsRedirectPath(agentID string) string {
+	values := url.Values{}
+	if strings.TrimSpace(agentID) != "" {
+		values.Set("agent_id", strings.TrimSpace(agentID))
+	}
+	query := values.Encode()
+	if query == "" {
+		return recommendationsRedirectPath
+	}
+	return recommendationsRedirectPath + "?" + query
+}
+
+func ensurePendingSurveyUser(email string, details []smmodels.SurveyResponseCandidate) error {
+	email = strings.ToLower(strings.TrimSpace(email))
+	if email == "" {
+		return nil
+	}
+	if _, err := getUserByEmailFn(email); err == nil {
+		return nil
+	} else if err != sql.ErrNoRows {
+		return err
+	}
+
+	var acquisitionMetadata json.RawMessage
+	if len(details) > 0 {
+		first := details[0]
+		capturedAt := ""
+		if !first.CapturedAt.IsZero() {
+			capturedAt = first.CapturedAt.UTC().Format(time.RFC3339)
+		}
+		acquisitionMetadata = buildSurveyMonkeyAcquisitionMetadata(first.SurveyID, first.ResponseID, first.SurveyName, "", capturedAt)
+	}
+	source := acquisitionSourceSurveyMonkey
+	user := &models.User{
+		Email:               email,
+		FirstName:           "",
+		LastName:            "",
+		AcquisitionSource:   &source,
+		AcquisitionMetadata: acquisitionMetadata,
+		ConfirmedAt:         nil,
+	}
+	return saveUserFn(user)
+}
+
+func sendSurveyMonkeyNewUserEmails(appUrlApi string, candidates []string, candidateDetails map[string][]smmodels.SurveyResponseCandidate, surveyAgentLinks map[string][]smmodels.SurveyAgentLink) int {
+	sentCount := 0
 	for _, candidate := range candidates {
 		if candidate == "" {
 			continue
@@ -249,35 +380,47 @@ func sendSurveyMonkeyNewUserEmails(appUrlApi string, candidates []string, candid
 			continue
 		}
 		normalizedEmail := strings.ToLower(strings.TrimSpace(candidate))
-		detail := candidateDetails[normalizedEmail]
+		details := candidateDetails[normalizedEmail]
+		recommendationLinks := buildRecommendationLinks(hash, appUrlApi, details, surveyAgentLinks)
+		if len(recommendationLinks) == 0 {
+			continue
+		}
+		detail := details[0]
+		firstLink := recommendationLinks[0]
 		capturedAt := ""
 		if !detail.CapturedAt.IsZero() {
 			capturedAt = detail.CapturedAt.UTC().Format(time.RFC3339)
 		}
+
 		source := acquisitionSourceSurveyMonkey
 		emailHash := models.EmailHash{
 			Email:               candidate,
 			Hash:                hash,
 			ExpiresAt:           time.Now().Add(time.Duration(templates.EXPIRATION_TIME_HOURS) * time.Hour),
 			AcquisitionSource:   &source,
-			AcquisitionMetadata: buildSurveyMonkeyAcquisitionMetadata(detail.SurveyID, detail.SurveyName, capturedAt),
+			AcquisitionMetadata: buildSurveyMonkeyAcquisitionMetadata(detail.SurveyID, detail.ResponseID, detail.SurveyName, firstLink.AgentID, capturedAt),
 		}
 		if err := saveEmailHashFn(&emailHash); err != nil {
 			log.Printf("SurveyMonkey: failed to save email hash for %s: %v", candidate, err)
 			continue
 		}
-		recommendationsURL := generateMagicLinkWithRedirectFn(emailHash.Hash, appUrlApi, recommendationsRedirectPath)
-
 		unsubscribeToken, err := generateUnsubscribeTokenFn(candidate, models.EmailCategoryNotification)
 		if err != nil {
 			log.Printf("SurveyMonkey: failed to generate unsubscribe token for %s: %v", candidate, err)
 			continue
 		}
 		unsubscribeLink := generateUnsubscribeLinkFn(unsubscribeToken, appUrlApi)
+		templateLinks := make([]surveymonkey.RecommendationLink, 0, len(recommendationLinks))
+		for _, link := range recommendationLinks {
+			templateLinks = append(templateLinks, surveymonkey.RecommendationLink{
+				Label: link.Label,
+				URL:   link.URL,
+			})
+		}
 		emailData := surveymonkey.NewUserEmailData{
-			Email:              candidate,
-			RecommendationsURL: recommendationsURL,
-			UnsubscribeURL:     unsubscribeLink,
+			Email:               candidate,
+			RecommendationLinks: templateLinks,
+			UnsubscribeURL:      unsubscribeLink,
 		}
 		htmlContent, textContent, err := getNewUserEmailTemplateFn(emailData)
 		if err != nil {
@@ -286,16 +429,24 @@ func sendSurveyMonkeyNewUserEmails(appUrlApi string, candidates []string, candid
 		}
 		subject := "Survey Results Analysis"
 		sendEmailJobWithTemplateFn(candidate, subject, textContent, htmlContent)
+		sentCount++
 	}
+	return sentCount
 }
 
-func buildSurveyMonkeyAcquisitionMetadata(surveyID string, surveyName string, capturedAt string) json.RawMessage {
+func buildSurveyMonkeyAcquisitionMetadata(surveyID string, responseID string, surveyName string, agentID string, capturedAt string) json.RawMessage {
 	payload := map[string]string{}
 	if strings.TrimSpace(surveyID) != "" {
 		payload["survey_id"] = strings.TrimSpace(surveyID)
 	}
+	if strings.TrimSpace(responseID) != "" {
+		payload["response_id"] = strings.TrimSpace(responseID)
+	}
 	if strings.TrimSpace(surveyName) != "" {
 		payload["survey_name"] = strings.TrimSpace(surveyName)
+	}
+	if strings.TrimSpace(agentID) != "" {
+		payload["agent_id"] = strings.TrimSpace(agentID)
 	}
 	if strings.TrimSpace(capturedAt) != "" {
 		payload["captured_at"] = strings.TrimSpace(capturedAt)

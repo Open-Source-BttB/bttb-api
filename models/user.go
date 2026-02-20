@@ -19,6 +19,7 @@ type User struct {
 	CreatedAt           time.Time       `json:"created_at" example:"2023-01-01T00:00:00Z"`           // Creation timestamp
 	UpdatedAt           time.Time       `json:"updated_at" example:"2023-01-01T00:00:00Z"`           // Update timestamp
 	LastLogin           *time.Time      `json:"last_login,omitempty" example:"2023-01-01T00:00:00Z"` // Last login timestamp
+	ConfirmedAt         *time.Time      `json:"confirmed_at,omitempty" example:"2023-01-01T00:00:00Z"`
 	// Role      UserRoleData `json:"role"`                                                // Role of the user (admin, user)
 	Preferences []UserPreference `json:"preferences"`
 }
@@ -33,8 +34,8 @@ func (u *User) Save() error {
 	}
 
 	query := `
-		INSERT INTO users (email, first_name, last_name, age, sex, acquisition_source, acquisition_metadata)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)
+		INSERT INTO users (email, first_name, last_name, age, sex, acquisition_source, acquisition_metadata, confirmed_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 		RETURNING id
 	`
 	stmt, err := db.DB.Prepare(query)
@@ -43,7 +44,7 @@ func (u *User) Save() error {
 	}
 	defer stmt.Close()
 
-	err = stmt.QueryRow(u.Email, u.FirstName, u.LastName, u.Age, u.Sex, u.AcquisitionSource, metadata).Scan(&u.ID)
+	err = stmt.QueryRow(u.Email, u.FirstName, u.LastName, u.Age, u.Sex, u.AcquisitionSource, metadata, u.ConfirmedAt).Scan(&u.ID)
 	if err != nil {
 		return err
 	}
@@ -62,8 +63,9 @@ func (u *User) Update() error {
 			last_name = $3, 
 			age = $4,
 			sex = $5,
-			last_login = $6 
-		WHERE id = $7
+			last_login = $6,
+			confirmed_at = COALESCE($7, confirmed_at)
+		WHERE id = $8
 		RETURNING id
 	`
 	stmt, err := db.DB.Prepare(query)
@@ -71,7 +73,7 @@ func (u *User) Update() error {
 		return err
 	}
 	defer stmt.Close()
-	err = stmt.QueryRow(u.Email, u.FirstName, u.LastName, u.Age, u.Sex, u.LastLogin, u.ID).Scan(&u.ID)
+	err = stmt.QueryRow(u.Email, u.FirstName, u.LastName, u.Age, u.Sex, u.LastLogin, u.ConfirmedAt, u.ID).Scan(&u.ID)
 	if err != nil {
 		return err
 	}
@@ -85,7 +87,7 @@ func (u *User) Update() error {
 func GetUserByEmail(email string) (*User, error) {
 	query := `
 		SELECT 
-			id, email, first_name, last_name, age, sex, acquisition_source, acquisition_metadata, created_at, updated_at, last_login
+			id, email, first_name, last_name, age, sex, acquisition_source, acquisition_metadata, created_at, updated_at, last_login, confirmed_at
 		FROM users 
 		WHERE email = $1
 	`
@@ -93,7 +95,7 @@ func GetUserByEmail(email string) (*User, error) {
 	var user User
 	var source sql.NullString
 	var metadata []byte
-	err := row.Scan(&user.ID, &user.Email, &user.FirstName, &user.LastName, &user.Age, &user.Sex, &source, &metadata, &user.CreatedAt, &user.UpdatedAt, &user.LastLogin)
+	err := row.Scan(&user.ID, &user.Email, &user.FirstName, &user.LastName, &user.Age, &user.Sex, &source, &metadata, &user.CreatedAt, &user.UpdatedAt, &user.LastLogin, &user.ConfirmedAt)
 	if err != nil {
 		return nil, err
 	}
@@ -109,7 +111,7 @@ func GetUserByEmail(email string) (*User, error) {
 func GetUserById(id string) (*User, error) {
 	query := `
 		SELECT 
-			id, email, first_name, last_name, age, sex, acquisition_source, acquisition_metadata, created_at, updated_at, last_login 
+			id, email, first_name, last_name, age, sex, acquisition_source, acquisition_metadata, created_at, updated_at, last_login, confirmed_at 
 		FROM users 
 		WHERE id = $1
 	`
@@ -117,7 +119,7 @@ func GetUserById(id string) (*User, error) {
 	var user User
 	var source sql.NullString
 	var metadata []byte
-	err := row.Scan(&user.ID, &user.Email, &user.FirstName, &user.LastName, &user.Age, &user.Sex, &source, &metadata, &user.CreatedAt, &user.UpdatedAt, &user.LastLogin)
+	err := row.Scan(&user.ID, &user.Email, &user.FirstName, &user.LastName, &user.Age, &user.Sex, &source, &metadata, &user.CreatedAt, &user.UpdatedAt, &user.LastLogin, &user.ConfirmedAt)
 	if err != nil {
 		return nil, err
 	}
@@ -146,14 +148,23 @@ func UpdateLastLogin(userID string) error {
 	return nil
 }
 
-// ListAllUsers gets all users from the database
-// @return A slice of all users
-// @return An error if the users cannot be retrieved
+// ListAllUsers gets all confirmed users from the database (confirmed_at IS NOT NULL).
+// Use ListAllUsersIncludingUnconfirmed to include unconfirmed users.
 func ListAllUsers() ([]User, error) {
+	return listUsersWithFilter(false)
+}
+
+// ListAllUsersIncludingUnconfirmed gets all users including those with confirmed_at NULL.
+func ListAllUsersIncludingUnconfirmed() ([]User, error) {
+	return listUsersWithFilter(true)
+}
+
+func listUsersWithFilter(includeUnconfirmed bool) ([]User, error) {
 	query := `
 		SELECT
-			id, email, first_name, last_name, age, sex, acquisition_source, acquisition_metadata, created_at, updated_at, last_login
+			id, email, first_name, last_name, age, sex, acquisition_source, acquisition_metadata, created_at, updated_at, last_login, confirmed_at
 		FROM users
+		WHERE (1=1)` + listUsersConfirmedClause(includeUnconfirmed) + `
 		ORDER BY created_at DESC
 	`
 	rows, err := db.DB.Query(query)
@@ -167,7 +178,7 @@ func ListAllUsers() ([]User, error) {
 		var user User
 		var source sql.NullString
 		var metadata []byte
-		err := rows.Scan(&user.ID, &user.Email, &user.FirstName, &user.LastName, &user.Age, &user.Sex, &source, &metadata, &user.CreatedAt, &user.UpdatedAt, &user.LastLogin)
+		err := rows.Scan(&user.ID, &user.Email, &user.FirstName, &user.LastName, &user.Age, &user.Sex, &source, &metadata, &user.CreatedAt, &user.UpdatedAt, &user.LastLogin, &user.ConfirmedAt)
 		if err != nil {
 			return nil, err
 		}
@@ -182,8 +193,26 @@ func ListAllUsers() ([]User, error) {
 	return users, nil
 }
 
-// ListUsersBatch gets users in a paginated batch
+// listUsersConfirmedClause returns empty string if includeUnconfirmed, else " AND confirmed_at IS NOT NULL".
+func listUsersConfirmedClause(includeUnconfirmed bool) string {
+	if includeUnconfirmed {
+		return ""
+	}
+	return " AND confirmed_at IS NOT NULL"
+}
+
+// ListUsersBatch gets confirmed users in a paginated batch (confirmed_at IS NOT NULL).
+// Use ListUsersBatchIncludingUnconfirmed to include unconfirmed users.
 func ListUsersBatch(limit int, offset int) ([]User, error) {
+	return listUsersBatchWithFilter(limit, offset, false)
+}
+
+// ListUsersBatchIncludingUnconfirmed gets users in a paginated batch including confirmed_at NULL.
+func ListUsersBatchIncludingUnconfirmed(limit int, offset int) ([]User, error) {
+	return listUsersBatchWithFilter(limit, offset, true)
+}
+
+func listUsersBatchWithFilter(limit int, offset int, includeUnconfirmed bool) ([]User, error) {
 	if limit <= 0 {
 		limit = 500
 	}
@@ -193,8 +222,9 @@ func ListUsersBatch(limit int, offset int) ([]User, error) {
 
 	query := `
 		SELECT
-			id, email, first_name, last_name, age, sex, acquisition_source, acquisition_metadata, created_at, updated_at, last_login
+			id, email, first_name, last_name, age, sex, acquisition_source, acquisition_metadata, created_at, updated_at, last_login, confirmed_at
 		FROM users
+		WHERE (1=1)` + listUsersConfirmedClause(includeUnconfirmed) + `
 		ORDER BY created_at DESC
 		LIMIT $1 OFFSET $2
 	`
@@ -209,7 +239,7 @@ func ListUsersBatch(limit int, offset int) ([]User, error) {
 		var user User
 		var source sql.NullString
 		var metadata []byte
-		err := rows.Scan(&user.ID, &user.Email, &user.FirstName, &user.LastName, &user.Age, &user.Sex, &source, &metadata, &user.CreatedAt, &user.UpdatedAt, &user.LastLogin)
+		err := rows.Scan(&user.ID, &user.Email, &user.FirstName, &user.LastName, &user.Age, &user.Sex, &source, &metadata, &user.CreatedAt, &user.UpdatedAt, &user.LastLogin, &user.ConfirmedAt)
 		if err != nil {
 			return nil, err
 		}
@@ -231,4 +261,14 @@ func setUserAcquisition(user *User, source sql.NullString, metadata []byte) {
 	if len(metadata) > 0 {
 		user.AcquisitionMetadata = json.RawMessage(metadata)
 	}
+}
+
+// MarkUserConfirmed sets confirmed_at to NOW() if it is currently NULL.
+func MarkUserConfirmed(userID string) error {
+	_, err := db.DB.Exec(`
+		UPDATE users
+		SET confirmed_at = COALESCE(confirmed_at, NOW())
+		WHERE id = $1
+	`, userID)
+	return err
 }

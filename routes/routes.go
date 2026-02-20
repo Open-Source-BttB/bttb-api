@@ -2,7 +2,6 @@ package routes
 
 import (
 	"bttb/integrations/survey-monkey/handlers"
-	"bttb/jobs"
 	"bttb/middlewares"
 	"bttb/models"
 
@@ -128,6 +127,9 @@ func RegisterRoutes(server *gin.Engine) {
 	admin := authenticated.Group("/")
 	admin.Use(middlewares.RequireRole(models.RoleAdmin))
 
+	// User listing (confirmed only by default; ?include_unconfirmed=true for all)
+	admin.GET("/users", listUsers)
+
 	// Survey administration
 	admin.GET("/surveys", listSurveys)
 	admin.POST("/surveys", createSurvey)
@@ -175,52 +177,4 @@ func RegisterRoutes(server *gin.Engine) {
 	authenticatedWithRole.GET("/ai/model-configs/agent/:agent_id", getActiveAIModelConfigForAgent)
 	authenticatedWithRole.DELETE("/ai/model-configs/agent/:agent_id", deleteAgentActiveAIModelConfigs)
 	authenticatedWithRole.GET("/ai/model-configs/default", getPlatformDefaultModelConfig)
-}
-
-// InitBackgroundServices initializes background services like job processing
-// @return The background services
-// @return An error if the background services are not initialized
-func InitBackgroundServices() {
-	// Start the background job processor
-	go jobs.ProcessJobs()
-
-	// Initialize and start the cron scheduler
-	jobs.InitScheduler()
-	scheduler := jobs.GetScheduler()
-
-	// Register scheduled jobs
-	if err := jobs.ScheduleSurveyMonkeySync(scheduler); err != nil {
-		panic("Failed to schedule SurveyMonkey sync job: " + err.Error())
-	}
-
-	if err := jobs.ScheduleDailyUserEmail(scheduler); err != nil {
-		panic("Failed to schedule daily user email job: " + err.Error())
-	}
-
-	if err := jobs.ScheduleDailyUserReportCSVEmail(scheduler); err != nil {
-		panic("Failed to schedule daily user report CSV email job: " + err.Error())
-	}
-
-	// if err := jobs.ScheduleDailyUserReportCSVEmailTest(scheduler); err != nil {
-	// 	panic("Failed to schedule daily user report CSV email test job: " + err.Error())
-	// }
-
-	// if err := jobs.ScheduleAdminDigestEmail(scheduler); err != nil {
-	// 	panic("Failed to schedule admin digest email job: " + err.Error())
-	// }
-
-	// if err := jobs.ScheduleAdminDigestCSVEmailTest(scheduler); err != nil {
-	// 	panic("Failed to schedule admin digest CSV email job: " + err.Error())
-	// }
-
-	if err := jobs.ScheduleDailyUserEmailTest(scheduler); err != nil {
-		panic("Failed to schedule daily user email test job: " + err.Error())
-	}
-
-	// if err := jobs.ScheduleAdminDigestEmailTest(scheduler); err != nil {
-	// 	panic("Failed to schedule admin digest email test job: " + err.Error())
-	// }
-
-	// Start the scheduler
-	scheduler.Start()
 }

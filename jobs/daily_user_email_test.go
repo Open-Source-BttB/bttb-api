@@ -1,6 +1,7 @@
 package jobs
 
 import (
+	"database/sql"
 	"fmt"
 	"strings"
 	"testing"
@@ -22,8 +23,11 @@ type sentEmail struct {
 func restoreDailyUserEmailDeps() func() {
 	prevListUsersBatchFn := listUsersBatchFn
 	prevLoadUnsubscribedFn := loadEmailUnsubscribedCategoryMapForUsers
-	prevGetSurveyContextFn := getSurveyResponseContextByEmailsFn
-	prevListNewCandidatesFn := listSurveyResponsesNewCandidatesFn
+	prevGetSurveyResponsesFn := getSurveyResponsesByEmailsFn
+	prevListNewCandidatesFn := listSurveyResponsesNewCandidatesAllFn
+	prevListAgentLinksFn := listSurveyAgentLinksBySurveyIDsFn
+	prevGetUserByEmailFn := getUserByEmailFn
+	prevSaveUserFn := saveUserFn
 	prevGenerateHashFn := generateHashFn
 	prevSaveEmailHashFn := saveEmailHashFn
 	prevGenerateUnsubscribeTokenFn := generateUnsubscribeTokenFn
@@ -37,8 +41,11 @@ func restoreDailyUserEmailDeps() func() {
 	return func() {
 		listUsersBatchFn = prevListUsersBatchFn
 		loadEmailUnsubscribedCategoryMapForUsers = prevLoadUnsubscribedFn
-		getSurveyResponseContextByEmailsFn = prevGetSurveyContextFn
-		listSurveyResponsesNewCandidatesFn = prevListNewCandidatesFn
+		getSurveyResponsesByEmailsFn = prevGetSurveyResponsesFn
+		listSurveyResponsesNewCandidatesAllFn = prevListNewCandidatesFn
+		listSurveyAgentLinksBySurveyIDsFn = prevListAgentLinksFn
+		getUserByEmailFn = prevGetUserByEmailFn
+		saveUserFn = prevSaveUserFn
 		generateHashFn = prevGenerateHashFn
 		saveEmailHashFn = prevSaveEmailHashFn
 		generateUnsubscribeTokenFn = prevGenerateUnsubscribeTokenFn
@@ -81,7 +88,7 @@ func TestDailyUserEmailJob_SurveyMonkeyAndDailyFlows(t *testing.T) {
 	loadEmailUnsubscribedCategoryMapForUsers = func(userIDs []string) (map[string]map[string]struct{}, error) {
 		return map[string]map[string]struct{}{}, nil
 	}
-	getSurveyResponseContextByEmailsFn = func(emails []string) (map[string]smmodels.SurveyResponseCandidate, error) {
+	getSurveyResponsesByEmailsFn = func(emails []string) (map[string][]smmodels.SurveyResponseCandidate, error) {
 		got := map[string]struct{}{}
 		for _, email := range emails {
 			got[strings.ToLower(strings.TrimSpace(email))] = struct{}{}
@@ -92,16 +99,17 @@ func TestDailyUserEmailJob_SurveyMonkeyAndDailyFlows(t *testing.T) {
 		if _, ok := got["regular-user@example.com"]; !ok {
 			t.Fatalf("expected regular-user email in context query, got: %v", emails)
 		}
-		return map[string]smmodels.SurveyResponseCandidate{
-			"sm-user@example.com": {
+		return map[string][]smmodels.SurveyResponseCandidate{
+			"sm-user@example.com": {{
 				Email:      "sm-user@example.com",
 				SurveyID:   "survey-1",
+				ResponseID: "resp-1",
 				SurveyName: "Discipleship Survey",
 				CapturedAt: time.Date(2026, 2, 16, 8, 0, 0, 0, time.UTC),
-			},
+			}},
 		}, nil
 	}
-	listSurveyResponsesNewCandidatesFn = func(limit int, offset int) ([]smmodels.SurveyResponseCandidate, error) {
+	listSurveyResponsesNewCandidatesAllFn = func(limit int, offset int) ([]smmodels.SurveyResponseCandidate, error) {
 		newCandidatesCallCount++
 		// First run: return candidate on first page, then stop.
 		// Second run ("next day"): return empty immediately, simulating filter by email_hashes.
@@ -110,6 +118,7 @@ func TestDailyUserEmailJob_SurveyMonkeyAndDailyFlows(t *testing.T) {
 				{
 					Email:      newCandidateEmail,
 					SurveyID:   "survey-2",
+					ResponseID: "resp-2",
 					SurveyName: "New User Survey",
 					CapturedAt: time.Date(2026, 2, 16, 9, 0, 0, 0, time.UTC),
 				},
@@ -117,6 +126,16 @@ func TestDailyUserEmailJob_SurveyMonkeyAndDailyFlows(t *testing.T) {
 		}
 		return []smmodels.SurveyResponseCandidate{}, nil
 	}
+	listSurveyAgentLinksBySurveyIDsFn = func(surveyIDs []string) (map[string][]smmodels.SurveyAgentLink, error) {
+		return map[string][]smmodels.SurveyAgentLink{
+			"survey-1": {{SurveyID: "survey-1", AgentID: "agent-1", ButtonLabel: "View Results"}},
+			"survey-2": {{SurveyID: "survey-2", AgentID: "agent-2", ButtonLabel: "View Results"}},
+		}, nil
+	}
+	getUserByEmailFn = func(email string) (*models.User, error) {
+		return nil, sql.ErrNoRows
+	}
+	saveUserFn = func(u *models.User) error { return nil }
 	generateHashFn = func(length int) (string, error) {
 		hashCounter++
 		return fmt.Sprintf("hash-%d", hashCounter), nil
@@ -138,7 +157,7 @@ func TestDailyUserEmailJob_SurveyMonkeyAndDailyFlows(t *testing.T) {
 		return "unsubscribe-link"
 	}
 	getDailyAuthEmailTemplateFn = func(data templates.LoginEmailData) (string, string, error) {
-		if data.RecommendationsURL != "" {
+		if len(data.RecommendationLinks) > 0 {
 			return "daily-html-with-sm", "daily-with-sm", nil
 		}
 		return "daily-html-no-sm", "daily-no-sm", nil

@@ -55,7 +55,6 @@ func main() {
 	}
 
 	ctx := reporting.WithPeriod(context.Background(), period)
-	// users, err := reporting.ListUserRegistrations(ctx, period)
 	users, err := reporting.ListAllUsers(ctx)
 	if err != nil {
 		exitWithError(err)

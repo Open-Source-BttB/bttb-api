@@ -196,6 +196,11 @@ func unsubscribePostHandler(c *gin.Context) {
 		return
 	}
 
+	// Unsubscribe link was used → treat as confirmed email (they control the inbox)
+	if user.ConfirmedAt == nil {
+		_ = models.MarkUserConfirmed(user.ID)
+	}
+
 	if err := models.AddUserUnsubscribeCategory(user.ID, payload.Category); err != nil {
 		renderUnsubscribePage(c, http.StatusInternalServerError, unsubscribePageData{
 			Title:   "Server error",

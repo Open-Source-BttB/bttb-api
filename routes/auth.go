@@ -107,12 +107,14 @@ func magicLinkHandler(c *gin.Context) {
 	// User handling
 	user, err := models.GetUserByEmail(email)
 	if err == sql.ErrNoRows {
+		now := time.Now()
 		user = &models.User{
 			Email:               email,
 			FirstName:           "",
 			LastName:            "",
 			AcquisitionSource:   emailHash.AcquisitionSource,
 			AcquisitionMetadata: emailHash.AcquisitionMetadata,
+			ConfirmedAt:         &now,
 		}
 		if err := user.Save(); err != nil {
 			redirectURL := fmt.Sprintf("%s/login?reason=%s", webURL, "server-error-02")
@@ -124,6 +126,17 @@ func magicLinkHandler(c *gin.Context) {
 		redirectURL := fmt.Sprintf("%s/login?reason=%s", webURL, "server-error-03")
 		c.Redirect(http.StatusTemporaryRedirect, redirectURL)
 		return
+	}
+
+	// Existing users: mark confirmed only once (when currently NULL).
+	if user.ConfirmedAt == nil {
+		if err := models.MarkUserConfirmed(user.ID); err != nil {
+			redirectURL := fmt.Sprintf("%s/login?reason=%s", webURL, "server-error-08")
+			c.Redirect(http.StatusTemporaryRedirect, redirectURL)
+			return
+		}
+		now := time.Now()
+		user.ConfirmedAt = &now
 	}
 
 	// Sesion JWT token handling

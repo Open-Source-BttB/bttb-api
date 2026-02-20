@@ -1,6 +1,37 @@
-### SurveyMonkey - list surveys (via integration)
+### SurveyMonkey - get organization config (sm_organization_configs, safe view: no secrets)
+GET {{host}}/integrations/survey-monkey/organization
+###
+
+### SurveyMonkey - get organization config with explicit name
+GET {{host}}/integrations/survey-monkey/organization?organization=default
+###
+
+### SurveyMonkey - agent-survey association (sm_surveys_to_agent). Set @agentIdForSurvey to a valid agent UUID.
+@agentIdForSurvey = 2a9c4a4a-277b-489c-9cb0-4139fc087ce6
+### GET agent-survey by agent_id
+GET {{host}}/integrations/survey-monkey/agent-survey/{{agentIdForSurvey}}
+
+### POST agent-survey (create/upsert). Body: survey_id, org_config_id?, meta?: { button_label?, note? }
+POST {{host}}/integrations/survey-monkey/agent-survey/{{agentIdForSurvey}}
+Content-Type: application/json
+
+{
+  "survey_id": "526365281",
+  "org_config_id": null,
+  "meta": {
+    "button_label": "View Results",
+    "note": "Spiritual checkup survey"
+  }
+}
+
+### DELETE agent-survey association (remove link for agent)
+DELETE {{host}}/integrations/survey-monkey/agent-survey/{{agentIdForSurvey}}
+
+### SurveyMonkey - list surveys from DB only
 GET {{host}}/integrations/survey-monkey/surveys
 
+### SurveyMonkey - list surveys with refresh (fetch from API, save to DB, then return from DB)
+GET {{host}}/integrations/survey-monkey/surveys?refresh=true
 
 ### SurveyMonkey - list responses (via integration)
 # Optional query params:

@@ -47,7 +47,7 @@ period := reporting.Period{
 }
 
 ctx := reporting.WithPeriod(context.Background(), period)
-users, _ := reporting.ListUserRegistrations(ctx, period)
+users, _ := reporting.ListAllUsers(ctx)
 
 report := reporting.ReportDefinition{
 	Metrics: []string{"user_profile", "video_progress"},

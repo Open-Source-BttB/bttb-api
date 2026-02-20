@@ -17,12 +17,17 @@ type TemplateData struct {
 	ExpirationTimeHours int
 }
 
+type RecommendationLink struct {
+	Label string
+	URL   string
+}
+
 // LoginEmailData holds data specific to login emails
 type LoginEmailData struct {
-	Name               string
-	LoginURL           string
-	UnsubscribeURL     string
-	RecommendationsURL string
+	Name                string
+	LoginURL            string
+	UnsubscribeURL      string
+	RecommendationLinks []RecommendationLink
 	TemplateData
 }
 
@@ -211,13 +216,17 @@ const dailyAuthHTMLTemplate = `<!DOCTYPE html>
                                         </table>
                                     </td>
                                 </tr>
-                                {{if .RecommendationsURL}}
+                                {{if .RecommendationLinks}}
                                 <tr>
-                                    <td style="padding: 0 0 20px 0;">
+                                    <td style="padding: 0 0 20px 0; text-align: left;">
                                         <p style="margin: 0 0 10px 0; font-size: 16px; line-height: 24px; color: #000000;">
-                                            Click the link below to view recommendations from the Back to the Bible Christian Analyst based on the survey data we have.
+                                            Click {{if eq (len .RecommendationLinks) 1}}the link{{else}}the links{{end}} below to view recommendations from the Christian Analyst based on the survey data we have.
                                         </p>
-                                        <a href="{{.RecommendationsURL}}" style="color: #D25E2A; text-decoration: underline; font-weight: bold;">View Results</a>
+                                        {{range .RecommendationLinks}}
+                                        <div style="margin: 8px 0 0 0;">
+                                            <a href="{{.URL}}" style="color: #D25E2A; text-decoration: underline; font-weight: bold;">{{.Label}}</a>
+                                        </div>
+                                        {{end}}
                                     </td>
                                 </tr>
                                 {{end}}
@@ -251,14 +260,16 @@ const dailyAuthHTMLTemplate = `<!DOCTYPE html>
 
 const dailyAuthTextTemplate = `Hi {{.Name}},
 
-Click the button to start your Spiritual Fitness Workout! Be sure to stay tuned until the end where you will complete your daily routine by engaging with the BTTB Librarian for personalized coaching and daily activities.
+Click the button to start your Spiritual Fitness Workout! Be sure to stay tuned until the end where you will complete your daily routine by engaging with the Librarian for personalized coaching and daily activities.
 
 {{.LoginURL}}
 
-{{if .RecommendationsURL}}
-We noticed you completed a recent survey. Please check the following link for recommendations:
+{{if .RecommendationLinks}}
+{{if eq (len .RecommendationLinks) 1}}Click link below to view recommendations:{{else}}Click links below to view recommendations:{{end}}
 
-{{.RecommendationsURL}}
+{{range .RecommendationLinks}}
+- {{.Label}}: {{.URL}}
+{{end}}
 {{end}}
 
 This login link will expire in {{.ExpirationTimeHours}} hours. Pease do not share, this sign-in is personal to you.
