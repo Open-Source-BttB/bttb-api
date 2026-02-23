@@ -198,30 +198,3 @@ func deleteAgent(c *gin.Context) {
 	}
 	c.Status(http.StatusNoContent)
 }
-
-type upsertAgentSurveyMonkeyRequest struct {
-	SurveyID    string                 `json:"survey_id"`
-	OrgConfigID *int64                 `json:"org_config_id"`
-	Meta        map[string]interface{} `json:"meta"`
-}
-
-func resolveAgentID(c *gin.Context) string {
-	id := strings.TrimSpace(c.Param("id"))
-	if id == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "agent id required"})
-		return ""
-	}
-	if c.Query("is_alias") == "true" {
-		resolved, err := models.ResolveAlias("agent", id)
-		if err == sql.ErrNoRows {
-			c.JSON(http.StatusNotFound, gin.H{"error": "Agent alias not found"})
-			return ""
-		}
-		if err != nil {
-			c.AbortWithError(http.StatusInternalServerError, err)
-			return ""
-		}
-		return resolved
-	}
-	return id
-}
