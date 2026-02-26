@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/lib/pq"
 )
 
 type Agent struct {
@@ -21,6 +23,12 @@ type Agent struct {
 	IsMarketplace bool      `json:"is_marketplace"`
 	CreatedAt     time.Time `json:"created_at"`
 	UpdatedAt     time.Time `json:"updated_at"`
+}
+
+// AgentInteraction holds an agent plus the user's last interaction time with that agent.
+type AgentInteraction struct {
+	Agent
+	InteractedAt *time.Time `json:"interacted_at,omitempty"`
 }
 
 // Save inserts a new agent and optionally links it to a Survey Monkey survey.
@@ -154,6 +162,80 @@ func GetAgentByID(id string) (*Agent, error) {
 		a.Alias = &v
 	}
 	return &a, nil
+}
+
+// GetAgentInteractionsForUser returns agents the user has interacted with in chat_conversations,
+// excluding any agent IDs passed in excludeAgentIDs.
+// Results are ordered by most recent interaction first.
+func GetAgentInteractionsForUser(userID string, excludeAgentIDs []string) ([]AgentInteraction, error) {
+	if userID == "" {
+		return nil, nil
+	}
+
+	normalizedExclude := make([]string, 0, len(excludeAgentIDs))
+	seen := make(map[string]bool)
+	for _, id := range excludeAgentIDs {
+		if id != "" && !seen[id] {
+			seen[id] = true
+			normalizedExclude = append(normalizedExclude, id)
+		}
+	}
+
+	rows, err := db.DB.Query(`
+		WITH interacted AS (
+			SELECT c.agent_id, MAX(c.updated_at) AS last_interacted_at
+			FROM chat_conversations c
+			WHERE c.user_id = $1 AND c.agent_id IS NOT NULL
+			GROUP BY c.agent_id
+		)
+		SELECT a.id, a.creator_id, a.name, a.description, a.personality, a.intro, a.is_stock, a.is_public, a.is_marketplace, a.created_at, a.updated_at, i.last_interacted_at
+		FROM interacted i
+		JOIN agents a ON a.id = i.agent_id
+		WHERE (
+			COALESCE(array_length($2::text[], 1), 0) = 0
+			OR a.id::text <> ALL($2::text[])
+		)
+		ORDER BY i.last_interacted_at DESC
+	`, userID, pq.Array(normalizedExclude))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	list := []AgentInteraction{}
+	for rows.Next() {
+		var a Agent
+		var creator sql.NullString
+		var description sql.NullString
+		var personality sql.NullString
+		var intro sql.NullString
+		var interactedAt time.Time
+		if err := rows.Scan(&a.ID, &creator, &a.Name, &description, &personality, &intro, &a.IsStock, &a.IsPublic, &a.IsMarketplace, &a.CreatedAt, &a.UpdatedAt, &interactedAt); err != nil {
+			return nil, err
+		}
+		if creator.Valid {
+			v := creator.String
+			a.CreatorID = &v
+		}
+		if description.Valid {
+			v := description.String
+			a.Description = &v
+		}
+		if personality.Valid {
+			v := personality.String
+			a.Personality = &v
+		}
+		if intro.Valid {
+			v := intro.String
+			a.Intro = &v
+		}
+		list = append(list, AgentInteraction{
+			Agent:        a,
+			InteractedAt: &interactedAt,
+		})
+	}
+
+	return list, rows.Err()
 }
 
 // ListAgentsForUser lists stock, public, and user-created agents

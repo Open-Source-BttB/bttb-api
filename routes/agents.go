@@ -7,11 +7,19 @@ import (
 	"log"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 )
 
-// listAgents returns agents available to the authenticated user
+// agentListEntry is used when mine=true to include last interaction time for agents the user chatted with but doesn't own.
+type agentListEntry struct {
+	models.Agent
+	InteractedAt *time.Time `json:"interacted_at,omitempty"`
+}
+
+// listAgents returns agents available to the authenticated user.
+// When mine=true, also appends agents the user has interacted with (from chat_conversations), marked with interacted_at.
 func listAgents(c *gin.Context) {
 	userIDValue, exists := c.Get("user_id")
 	if !exists {
@@ -49,6 +57,33 @@ func listAgents(c *gin.Context) {
 		c.AbortWithError(http.StatusInternalServerError, err)
 		return
 	}
+
+	// When mine=true, add agents the user interacted with (from chat_conversations) that are not already in the list.
+	if includeMine {
+		seen := make(map[string]bool)
+		for _, a := range agents {
+			seen[a.ID] = true
+		}
+		excludeIDs := make([]string, 0, len(seen))
+		for id := range seen {
+			excludeIDs = append(excludeIDs, id)
+		}
+		interactedAgents, err := models.GetAgentInteractionsForUser(userID, excludeIDs)
+		if err != nil {
+			log.Printf("listAgents GetAgentInteractionsForUser: %v", err)
+			interactedAgents = nil
+		}
+		entries := make([]agentListEntry, 0, len(agents)+len(interactedAgents))
+		for _, a := range agents {
+			entries = append(entries, agentListEntry{Agent: a})
+		}
+		for _, ia := range interactedAgents {
+			entries = append(entries, agentListEntry{Agent: ia.Agent, InteractedAt: ia.InteractedAt})
+		}
+		c.JSON(http.StatusOK, entries)
+		return
+	}
+
 	c.JSON(http.StatusOK, agents)
 }
 

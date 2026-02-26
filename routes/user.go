@@ -11,19 +11,20 @@ import (
 )
 
 type userResponse struct {
-	ID          string               `json:"id"`
-	Email       string               `json:"email"`
-	FirstName   string               `json:"first_name"`
-	LastName    string               `json:"last_name"`
-	Age         *int                 `json:"age,omitempty"`
-	Sex         *string              `json:"sex,omitempty"`
-	Role        *string              `json:"role,omitempty"`
-	PLevel      *string              `json:"plevel,omitempty"`
-	PLevelAt    *time.Time           `json:"plevel_computed_at,omitempty"`
-	CreatedAt   time.Time            `json:"created_at"`
-	UpdatedAt   time.Time            `json:"updated_at"`
-	LastLogin   *time.Time           `json:"last_login,omitempty"`
-	Preferences []preferenceResponse `json:"preferences"`
+	ID                string               `json:"id"`
+	Email             string               `json:"email"`
+	FirstName         string               `json:"first_name"`
+	LastName          string               `json:"last_name"`
+	Age               *int                 `json:"age,omitempty"`
+	Sex               *string              `json:"sex,omitempty"`
+	AcquisitionSource *string              `json:"acquisition_source,omitempty"`
+	Role              *string              `json:"role,omitempty"`
+	PLevel            *string              `json:"plevel,omitempty"`
+	PLevelAt          *time.Time           `json:"plevel_computed_at,omitempty"`
+	CreatedAt         time.Time            `json:"created_at"`
+	UpdatedAt         time.Time            `json:"updated_at"`
+	LastLogin         *time.Time           `json:"last_login,omitempty"`
+	Preferences       []preferenceResponse `json:"preferences"`
 }
 
 func getLatestSpiritualCheckupPLevel(userID string) (*string, *time.Time) {
@@ -76,16 +77,17 @@ func getAuthenticatedUser(c *gin.Context) {
 
 	// Build response with preferences as key-value array
 	resp := userResponse{
-		ID:        user.ID,
-		Email:     user.Email,
-		FirstName: user.FirstName,
-		LastName:  user.LastName,
-		Age:       user.Age,
-		Sex:       user.Sex,
-		Role:      role,
-		CreatedAt: user.CreatedAt,
-		UpdatedAt: user.UpdatedAt,
-		LastLogin: user.LastLogin,
+		ID:                user.ID,
+		Email:             user.Email,
+		FirstName:         user.FirstName,
+		LastName:          user.LastName,
+		Age:               user.Age,
+		Sex:               user.Sex,
+		AcquisitionSource: user.AcquisitionSource,
+		Role:              role,
+		CreatedAt:         user.CreatedAt,
+		UpdatedAt:         user.UpdatedAt,
+		LastLogin:         user.LastLogin,
 	}
 	resp.PLevel, resp.PLevelAt = getLatestSpiritualCheckupPLevel(userID)
 
@@ -132,16 +134,17 @@ func getUserByID(c *gin.Context) {
 
 	// Build response with role
 	resp := userResponse{
-		ID:        user.ID,
-		Email:     user.Email,
-		FirstName: user.FirstName,
-		LastName:  user.LastName,
-		Age:       user.Age,
-		Sex:       user.Sex,
-		Role:      role,
-		CreatedAt: user.CreatedAt,
-		UpdatedAt: user.UpdatedAt,
-		LastLogin: user.LastLogin,
+		ID:                user.ID,
+		Email:             user.Email,
+		FirstName:         user.FirstName,
+		LastName:          user.LastName,
+		Age:               user.Age,
+		Sex:               user.Sex,
+		AcquisitionSource: user.AcquisitionSource,
+		Role:              role,
+		CreatedAt:         user.CreatedAt,
+		UpdatedAt:         user.UpdatedAt,
+		LastLogin:         user.LastLogin,
 	}
 	resp.PLevel, resp.PLevelAt = getLatestSpiritualCheckupPLevel(userID)
 
