@@ -390,6 +390,31 @@ func (a *Agent) RunStream(ctx context.Context, opts ...RunOptionFunc) *StreamRun
 							if msg.Role != "" {
 								localMessage.Role = msg.Role
 							}
+							if msg.Metadata != nil {
+								if localMessage.Metadata == nil {
+									localMessage.Metadata = &core.Metadata{}
+								}
+								if msg.Metadata.Timestamp != (time.Time{}) {
+									localMessage.Metadata.Timestamp = msg.Metadata.Timestamp
+								}
+								if msg.Metadata.Source != "" {
+									localMessage.Metadata.Source = msg.Metadata.Source
+								}
+								if msg.Metadata.RequestID != 0 {
+									localMessage.Metadata.RequestID = msg.Metadata.RequestID
+								}
+								if len(msg.Metadata.Errors) > 0 {
+									localMessage.Metadata.Errors = append(localMessage.Metadata.Errors, msg.Metadata.Errors...)
+								}
+								if len(msg.Metadata.ProviderProperties) > 0 {
+									if localMessage.Metadata.ProviderProperties == nil {
+										localMessage.Metadata.ProviderProperties = map[string]any{}
+									}
+									for k, v := range msg.Metadata.ProviderProperties {
+										localMessage.Metadata.ProviderProperties[k] = v
+									}
+								}
+							}
 						}
 					}
 
@@ -608,6 +633,7 @@ func (a *Agent) SendMessages(ctx context.Context, m []*core.Message) (*core.Mess
 		Messages: m,
 		Tools:    toolSlice,
 	}
+	a.applyOptionalParams(genOpts)
 
 	a.logger.V(1).Info("sending message with generate options", "genOpts", genOpts)
 	response, err := a.provider.Generate(ctx, genOpts)
@@ -646,6 +672,7 @@ func (a *Agent) SendMessageStream(ctx context.Context, m []*core.Message) (
 		"thinking", genOpts.Thinking,
 		"thinking_budget", genOpts.ThinkingBudget,
 		"thinking_level", genOpts.ThinkingLevel,
+		"web_search", genOpts.WebSearch,
 	)
 	return a.provider.GenerateStream(ctx, genOpts)
 }
@@ -802,6 +829,16 @@ func (a *Agent) applyOptionalParams(genOpts *core.GenerateOptions) {
 		case int:
 			val := float64(t)
 			genOpts.TopP = &val
+		}
+	}
+	// web_search
+	if v, ok := a.parameters["web_search"]; ok && v != nil {
+		switch t := v.(type) {
+		case *bool:
+			genOpts.WebSearch = t
+		case bool:
+			val := t
+			genOpts.WebSearch = &val
 		}
 	}
 }

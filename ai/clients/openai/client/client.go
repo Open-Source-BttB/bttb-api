@@ -135,6 +135,7 @@ func (c *OpenAIClient) Response(ctx context.Context, req *ResponseRequest) (Resp
 		}
 		tools = append(tools, *tr)
 	}
+	tools = maybeEnableOpenAIWebSearchTool(tools, req.WebSearch)
 
 	// Create a new response (non-streaming)
 	res, err := c.client.Responses.New(ctx, responses.ResponseNewParams{
@@ -211,6 +212,7 @@ func (c *OpenAIClient) ResponseStream(ctx context.Context, req *ChatRequest) (
 		}
 		tools = append(tools, *tr)
 	}
+	tools = maybeEnableOpenAIWebSearchTool(tools, req.WebSearch)
 	c.logger.V(1).Info("kicking async go func for response stream", "input", openaiInput, "model", req.Model, "tools", tools)
 
 	go func() {
@@ -400,17 +402,17 @@ func (c *OpenAIClient) ResponseStream(ctx context.Context, req *ChatRequest) (
 			// Emit finished web search
 			if ws, ok := acc.JustFinishedWebSearch(); ok && ws != nil {
 				// Minimal mapping to core.Message metadata
-				msgChan <- &core.Message{Metadata: &core.Metadata{ProviderProperties: map[string]string{"web_search_id": ws.ID}}}
+				msgChan <- &core.Message{Metadata: &core.Metadata{ProviderProperties: map[string]any{"web_search_id": ws.ID}}}
 			}
 
 			// Emit finished image generation
 			if ig, ok := acc.JustFinishedImageGeneration(); ok && ig != nil {
-				msgChan <- &core.Message{Metadata: &core.Metadata{ProviderProperties: map[string]string{"image_generation_id": ig.ID}}}
+				msgChan <- &core.Message{Metadata: &core.Metadata{ProviderProperties: map[string]any{"image_generation_id": ig.ID}}}
 			}
 
 			// Emit finished file search
 			if fs, ok := acc.JustFinishedFileSearch(); ok && fs != nil {
-				msgChan <- &core.Message{Metadata: &core.Metadata{ProviderProperties: map[string]string{"file_search_id": fs.ID}}}
+				msgChan <- &core.Message{Metadata: &core.Metadata{ProviderProperties: map[string]any{"file_search_id": fs.ID}}}
 			}
 
 		}
@@ -421,6 +423,18 @@ func (c *OpenAIClient) ResponseStream(ctx context.Context, req *ChatRequest) (
 	}()
 
 	return msgChan, deltaChan, partChan, errChan
+}
+
+func maybeEnableOpenAIWebSearchTool(tools []responses.ToolUnionParam, webSearch *bool) []responses.ToolUnionParam {
+	if webSearch == nil || !*webSearch {
+		return tools
+	}
+	for _, t := range tools {
+		if t.OfWebSearch != nil || t.OfWebSearchPreview != nil {
+			return tools
+		}
+	}
+	return append(tools, responses.ToolParamOfWebSearch(responses.WebSearchToolTypeWebSearch))
 }
 
 // func (c *OpenAIClient) Chat(ctx context.Context, req *ChatRequest) (ChatResponse, error) {

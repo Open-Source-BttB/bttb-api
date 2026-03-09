@@ -27,14 +27,6 @@ type surveyQuestionMeta struct {
 	Heading string
 }
 
-func ProcessRecentResponses(ctx context.Context, surveyID string, since time.Time) (SyncResult, error) {
-	orgConfig, err := smmodels.GetOrganizationConfig("default")
-	if err != nil {
-		return SyncResult{CandidateCapturedAt: map[string]string{}}, err
-	}
-	return ProcessResponsesWithinPeriod(ctx, surveyID, orgConfig.AccessToken, orgConfig.APIBaseURL, since, nil)
-}
-
 func ProcessResponsesWithinPeriod(ctx context.Context, surveyID string, accessToken string, apiBaseURL string, since time.Time, until *time.Time) (SyncResult, error) {
 	result := SyncResult{
 		CandidateCapturedAt: map[string]string{},

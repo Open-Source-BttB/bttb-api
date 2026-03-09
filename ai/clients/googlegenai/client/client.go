@@ -44,7 +44,14 @@ func (c *GoogleGenAIClient) Chat(ctx context.Context, req *ChatRequest) (ChatRes
 	// Convert core messages to Gemini contents
 	contents, systemInstruction := convertCoreMessagesToGeminiContents(req.Messages)
 
-	genaiTools, err := convertCoreToolsToGenAITools(req.Tools)
+	var toolsForFunctionCalling []*core.Tool
+	if req.WebSearch == nil || !*req.WebSearch {
+		toolsForFunctionCalling = req.Tools
+	} else {
+		c.logger.V(1).Info("web_search enabled for Gemini; skipping function-calling tools")
+	}
+
+	genaiTools, err := convertCoreToolsToGenAITools(toolsForFunctionCalling)
 	if err != nil {
 		return ChatResponse{}, fmt.Errorf("failed to convert tools: %w", err)
 	}
@@ -74,6 +81,7 @@ func (c *GoogleGenAIClient) Chat(ctx context.Context, req *ChatRequest) (ChatRes
 	if len(genaiTools) > 0 {
 		config.Tools = genaiTools
 	}
+	maybeEnableGoogleSearchTool(config, req.Model, req.WebSearch)
 
 	// Generate content
 	result, err := c.client.Models.GenerateContent(ctx, req.Model, contents, config)
@@ -85,6 +93,12 @@ func (c *GoogleGenAIClient) Chat(ctx context.Context, req *ChatRequest) (ChatRes
 	responseMsg := &core.Message{
 		Role:    core.AssistantMessageRole,
 		Content: result.Text(),
+	}
+	if props := geminiProviderPropertiesFromResponse(result); len(props) > 0 {
+		responseMsg.Metadata = &core.Metadata{
+			ProviderProperties: props,
+		}
+		logProviderProperties(c.logger, "gemini non-stream web search/grounding output", props)
 	}
 
 	return ChatResponse{
@@ -110,7 +124,14 @@ func (c *GoogleGenAIClient) ChatStream(ctx context.Context, req *ChatRequest) (
 	// Convert core messages to Gemini contents
 	contents, systemInstruction := convertCoreMessagesToGeminiContents(req.Messages)
 
-	genaiTools, err := convertCoreToolsToGenAITools(req.Tools)
+	var toolsForFunctionCalling []*core.Tool
+	if req.WebSearch == nil || !*req.WebSearch {
+		toolsForFunctionCalling = req.Tools
+	} else {
+		c.logger.V(1).Info("web_search enabled for Gemini stream; skipping function-calling tools")
+	}
+
+	genaiTools, err := convertCoreToolsToGenAITools(toolsForFunctionCalling)
 
 	if err != nil {
 		errChan <- fmt.Errorf("failed to convert tools: %w", err)
@@ -150,6 +171,7 @@ func (c *GoogleGenAIClient) ChatStream(ctx context.Context, req *ChatRequest) (
 		if len(genaiTools) > 0 {
 			config.Tools = genaiTools
 		}
+		maybeEnableGoogleSearchTool(config, req.Model, req.WebSearch)
 
 		// log config
 		c.logger.V(1).Info("gemini config:", "config", config)
@@ -217,6 +239,19 @@ func (c *GoogleGenAIClient) ChatStream(ctx context.Context, req *ChatRequest) (
 				select {
 				case msgChan <- &core.Message{
 					ToolCalls: toolCalls,
+				}:
+				case <-ctx.Done():
+					errChan <- ctx.Err()
+					return
+				}
+			}
+			if props, ok := acc.JustFinishedProviderProperties(); ok {
+				logProviderProperties(c.logger, "gemini stream web search/grounding output", props)
+				select {
+				case msgChan <- &core.Message{
+					Metadata: &core.Metadata{
+						ProviderProperties: props,
+					},
 				}:
 				case <-ctx.Done():
 					errChan <- ctx.Err()
@@ -348,4 +383,146 @@ func convertCoreToolsToGenAITools(tools []*core.Tool) ([]*genai.Tool, error) {
 			FunctionDeclarations: functions,
 		},
 	}, nil
+}
+
+func maybeEnableGoogleSearchTool(config *genai.GenerateContentConfig, model string, webSearch *bool) {
+	if config == nil || webSearch == nil || !*webSearch {
+		return
+	}
+	if config.Tools == nil {
+		config.Tools = make([]*genai.Tool, 0, 1)
+	}
+	useGoogleSearch := strings.HasPrefix(strings.ToLower(strings.TrimSpace(model)), "gemini-3")
+	for _, t := range config.Tools {
+		if t == nil {
+			continue
+		}
+		if useGoogleSearch && t.GoogleSearch != nil {
+			return
+		}
+		if !useGoogleSearch && t.GoogleSearchRetrieval != nil {
+			return
+		}
+	}
+
+	if useGoogleSearch {
+		config.Tools = append(config.Tools, &genai.Tool{
+			GoogleSearch: &genai.GoogleSearch{},
+		})
+		return
+	}
+
+	// if useGoogleSearch {
+	// 	// Use dynamic retrieval config for grounding (mode MODE_DYNAMIC, threshold 0.3).
+	// 	threshold := float32(0.3)
+	// 	config.Tools = append(config.Tools, &genai.Tool{
+	// 		GoogleSearchRetrieval: &genai.GoogleSearchRetrieval{
+	// 			DynamicRetrievalConfig: &genai.DynamicRetrievalConfig{
+	// 				DynamicThreshold: &threshold,
+	// 				Mode:             genai.DynamicRetrievalConfigModeDynamic,
+	// 			},
+	// 		},
+	// 	})
+	// 	return
+	// }
+
+}
+
+func geminiProviderPropertiesFromResponse(result *genai.GenerateContentResponse) map[string]any {
+	if result == nil || len(result.Candidates) == 0 || result.Candidates[0] == nil {
+		return nil
+	}
+	candidate := result.Candidates[0]
+	props := map[string]any{}
+	if m := toJSONObject(candidate.GroundingMetadata); m != nil {
+		props["grounding_metadata"] = m
+	}
+	if m := toJSONObject(candidate.CitationMetadata); m != nil {
+		props["citation_metadata"] = m
+	}
+	if m := toJSONObject(candidate.URLContextMetadata); m != nil {
+		props["url_context_metadata"] = m
+	}
+	if len(props) == 0 {
+		return nil
+	}
+	return props
+}
+
+func logProviderProperties(logger *logr.Logger, label string, props map[string]any) {
+	if logger == nil || len(props) == 0 {
+		return
+	}
+	logGroundingQueriesAndSupport(logger, props)
+	b, err := json.MarshalIndent(props, "", "  ")
+	if err != nil {
+		logger.Info("web search/grounding output (marshal failed)", "label", label, "error", err)
+		return
+	}
+	logger.V(1).Info(label, "payload", string(b))
+}
+
+// logGroundingQueriesAndSupport logs webSearchQueries and the reasoning (grounding chunks + supports) from grounding metadata.
+func logGroundingQueriesAndSupport(logger *logr.Logger, props map[string]any) {
+	if logger == nil {
+		return
+	}
+	g, _ := props["grounding_metadata"].(map[string]any)
+	if g == nil {
+		return
+	}
+
+	// Web search queries
+	if qs, ok := g["webSearchQueries"].([]any); ok && len(qs) > 0 {
+		queries := make([]string, 0, len(qs))
+		for _, q := range qs {
+			if s, ok := q.(string); ok {
+				queries = append(queries, s)
+			}
+		}
+		if len(queries) > 0 {
+			logger.Info("grounding: web search queries", "queries", queries)
+		}
+	}
+
+	// Grounding chunks (sources returned)
+	if chunks, ok := g["groundingChunks"].([]any); ok && len(chunks) > 0 {
+		for i, c := range chunks {
+			cm, _ := c.(map[string]any)
+			if cm == nil {
+				continue
+			}
+			web, _ := cm["web"].(map[string]any)
+			if web != nil {
+				uri, _ := web["uri"].(string)
+				title, _ := web["title"].(string)
+				logger.Info("grounding: source chunk", "index", i, "title", title, "uri", uri)
+			}
+		}
+	}
+
+	// Grounding supports: which segment of the answer is supported by which chunk indices
+	if supports, ok := g["groundingSupports"].([]any); ok && len(supports) > 0 {
+		for i, s := range supports {
+			sm, _ := s.(map[string]any)
+			if sm == nil {
+				continue
+			}
+			segmentText := ""
+			if seg, _ := sm["segment"].(map[string]any); seg != nil {
+				segmentText, _ = seg["text"].(string)
+			}
+			indices, _ := sm["groundingChunkIndices"].([]any)
+			idxStrs := make([]int, 0, len(indices))
+			for _, ii := range indices {
+				switch v := ii.(type) {
+				case float64:
+					idxStrs = append(idxStrs, int(v))
+				case int:
+					idxStrs = append(idxStrs, v)
+				}
+			}
+			logger.Info("grounding: reasoning (segment supported by chunks)", "support_index", i, "segment_text", segmentText, "grounding_chunk_indices", idxStrs)
+		}
+	}
 }

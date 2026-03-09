@@ -74,9 +74,10 @@ func (p *Provider) Generate(ctx context.Context, opts *core.GenerateOptions) (*c
 	// })
 
 	resp, err := p.client.Response(ctx, &client.ResponseRequest{
-		Model:    p.model.ID,
-		Messages: opts.Messages,
-		Tools:    opts.Tools,
+		Model:     p.model.ID,
+		Messages:  opts.Messages,
+		Tools:     opts.Tools,
+		WebSearch: opts.WebSearch,
 	})
 
 	if err != nil {
@@ -109,6 +110,7 @@ func (p *Provider) GenerateStream(ctx context.Context, opts *core.GenerateOption
 		Model:           p.model.ID,
 		Messages:        opts.Messages,
 		Tools:           opts.Tools,
+		WebSearch:       opts.WebSearch,
 		Temperature:     opts.Temperature,
 		ReasoningEffort: opts.ReasoningEffort,
 		MaxOutputTokens: opts.MaxOutputTokens,

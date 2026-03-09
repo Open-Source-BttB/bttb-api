@@ -19,6 +19,11 @@
       "default": "medium",
       "description": "Default: medium | Constrains effort on reasoning for reasoning models. Currently supported values are minimal, low, medium, and high. Reducing reasoning effort can result in faster responses and fewer tokens used on reasoning in a response. Note: The gpt-5-pro model defaults to (and only supports) high reasoning effort.",
       "options": ["minimal", "low", "medium", "high"]
+    },
+    "web_search": {
+      "type": "boolean",
+      "default": false,
+      "description": "Enable hosted web search for this model when supported."
     }
   }
 }

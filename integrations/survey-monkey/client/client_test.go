@@ -1,33 +1,23 @@
 package client
 
 import (
-	"database/sql"
 	"os"
 	"testing"
 	"time"
 
 	"bttb/db"
-	smmodels "bttb/integrations/survey-monkey/models"
 )
 
 func TestListResponses(t *testing.T) {
 	db.InitDB()
-	cfg, err := smmodels.GetOrganizationConfig("default")
-	if err == sql.ErrNoRows {
-		t.Skip("no SurveyMonkey organization config found for 'default'")
+	accessToken := os.Getenv("SURVEYMONKEY_ACCESS_TOKEN")
+	if accessToken == "" {
+		t.Skip("SURVEYMONKEY_ACCESS_TOKEN not set")
 	}
-	if err != nil {
-		t.Skipf("failed to load SurveyMonkey organization config: %v", err)
-	}
-	if !cfg.IsActive {
-		t.Skip("SurveyMonkey organization config 'default' is inactive")
-	}
-	if cfg.AccessToken == "" {
-		t.Skip("SurveyMonkey organization config is missing access_token")
-	}
+	apiBaseURL := os.Getenv("SURVEYMONKEY_API_BASE_URL")
 	surveyID := os.Getenv("SURVEYMONKEY_SURVEY_ID")
 	if surveyID == "" {
-		t.Skip("SURVEYMONKEY_SURVEY_ID not set (use a survey ID from sm_surveys_to_agent or SurveyMonkey)")
+		t.Skip("SURVEYMONKEY_SURVEY_ID not set")
 	}
 
 	since := time.Now().Add(-24 * time.Hour)
@@ -39,7 +29,7 @@ func TestListResponses(t *testing.T) {
 		since = parsed
 	}
 
-	client, err := NewClient(cfg.AccessToken, cfg.APIBaseURL)
+	client, err := NewClient(accessToken, apiBaseURL)
 	if err != nil {
 		t.Fatalf("failed to create client: %v", err)
 	}

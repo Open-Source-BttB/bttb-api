@@ -5,10 +5,11 @@
     "description": "GPT-5 mini is a faster, more cost-efficient version of GPT-5. It's great for well-defined tasks and precise prompts",
     "is_active": true,
     "is_enabled": true,
-    "config_params": ["reasoning_effort", "max_output_tokens"],
+    "config_params": ["reasoning_effort", "max_output_tokens", "web_search"],
     "parameters": {
       "max_output_tokens": 1000,
-      "reasoning_effort": "low"
+      "reasoning_effort": "low",
+      "web_search": false
     }
   },
   {
@@ -17,10 +18,11 @@
     "description": "Flagship model for coding, reasoning, and agentic tasks across domains.",
     "is_active": true,
     "is_enabled": true,
-    "config_params": ["reasoning_effort", "max_output_tokens"],
+    "config_params": ["reasoning_effort", "max_output_tokens", "web_search"],
     "parameters": {
       "reasoning_effort": "medium",
-      "max_output_tokens": 1000
+      "max_output_tokens": 1000,
+      "web_search": false
     }
   },
   {
@@ -29,10 +31,11 @@
     "description": "Flagship model for complex tasks.",
     "is_active": true,
     "is_enabled": true,
-    "config_params": ["temperature", "max_output_tokens"],
+    "config_params": ["temperature", "max_output_tokens", "web_search"],
     "parameters": {
       "temperature": 1,
-      "max_output_tokens": 1000
+      "max_output_tokens": 1000,
+      "web_search": false
     }
   },
   {

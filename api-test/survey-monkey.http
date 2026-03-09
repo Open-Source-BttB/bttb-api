@@ -1,23 +1,37 @@
-### SurveyMonkey - get organization config (sm_organization_configs, safe view: no secrets)
-GET {{host}}/integrations/survey-monkey/organization
+### SurveyMonkey credentials - list active credentials (masked access_token)
+GET {{host}}/integrations/survey-monkey/credentials
 ###
 
-### SurveyMonkey - get organization config with explicit name
-GET {{host}}/integrations/survey-monkey/organization?organization=default
+### SurveyMonkey credentials - get one credential by id (masked by default)
+@surveyMonkeyCredentialId = 1
+GET {{host}}/integrations/survey-monkey/credentials/{{surveyMonkeyCredentialId}}
 ###
+
+### SurveyMonkey credentials - verify and save token, fetch surveys, and upsert sm_surveys_to_agent for agent (survey_id null until chosen)
+@agentIdForSurvey = 2a9c4a4a-277b-489c-9cb0-4139fc087ce6
+POST {{host}}/integrations/survey-monkey/credentials/verify
+Content-Type: application/json
+
+{
+  "credential_id": null,
+  "name": "My SurveyMonkey App",
+  "access_token": "YOUR_SURVEYMONKEY_ACCESS_TOKEN",
+  "api_base_url": "",
+  "agent_id": "{{agentIdForSurvey}}"
+}
 
 ### SurveyMonkey - agent-survey association (sm_surveys_to_agent). Set @agentIdForSurvey to a valid agent UUID.
 @agentIdForSurvey = 2a9c4a4a-277b-489c-9cb0-4139fc087ce6
 ### GET agent-survey by agent_id
 GET {{host}}/integrations/survey-monkey/agent-survey/{{agentIdForSurvey}}
 
-### POST agent-survey (create/upsert). Body: survey_id, org_config_id?, meta?: { button_label?, note? }
+### POST agent-survey (create/upsert). Body: credential_id, survey_id, meta?: { button_label?, note? }
 POST {{host}}/integrations/survey-monkey/agent-survey/{{agentIdForSurvey}}
 Content-Type: application/json
 
 {
+  "credential_id": {{surveyMonkeyCredentialId}},
   "survey_id": "526365281",
-  "org_config_id": null,
   "meta": {
     "button_label": "View Results",
     "note": "Spiritual checkup survey"
@@ -30,8 +44,11 @@ DELETE {{host}}/integrations/survey-monkey/agent-survey/{{agentIdForSurvey}}
 ### SurveyMonkey - list surveys from DB only
 GET {{host}}/integrations/survey-monkey/surveys
 
-### SurveyMonkey - list surveys with refresh (fetch from API, save to DB, then return from DB)
-GET {{host}}/integrations/survey-monkey/surveys?refresh=true
+### SurveyMonkey - list surveys with refresh (fetch fresh from SurveyMonkey API, save to DB, return list). Use agent_id or credential_id.
+GET {{host}}/integrations/survey-monkey/surveys?refresh=true&agent_id={{agentIdForSurvey}}
+###
+
+GET {{host}}/integrations/survey-monkey/surveys?refresh=true&credential_id={{surveyMonkeyCredentialId}}
 
 ### SurveyMonkey - list responses (via integration)
 # Optional query params:
@@ -40,36 +57,36 @@ GET {{host}}/integrations/survey-monkey/surveys?refresh=true
 # "id": "421398601",
 @surveyMonkeySurveyId = 526365281
 ### SurveyMonkey - survey details (via integration)
-GET {{host}}/integrations/survey-monkey/surveys/{{surveyMonkeySurveyId}}
+GET {{host}}/integrations/survey-monkey/surveys/{{surveyMonkeySurveyId}}?agent_id={{agentIdForSurvey}}
 
 
 ### SurveyMonkey - list pages (via integration)
-GET {{host}}/integrations/survey-monkey/surveys/{{surveyMonkeySurveyId}}/pages
+GET {{host}}/integrations/survey-monkey/surveys/{{surveyMonkeySurveyId}}/pages?agent_id={{agentIdForSurvey}}
 
 ### SurveyMonkey - list collectors (via integration)
-GET {{host}}/integrations/survey-monkey/surveys/{{surveyMonkeySurveyId}}/collectors
+GET {{host}}/integrations/survey-monkey/surveys/{{surveyMonkeySurveyId}}/collectors?agent_id={{agentIdForSurvey}}
 
 ### SurveyMonkey - list collector responses (via integration)
 @surveyMonkeyCollectorId = 463663645
-GET {{host}}/integrations/survey-monkey/collectors/{{surveyMonkeyCollectorId}}/responses?start_modified_at={{surveyMonkeyStartModifiedAt}}
+GET {{host}}/integrations/survey-monkey/collectors/{{surveyMonkeyCollectorId}}/responses?agent_id={{agentIdForSurvey}}&start_modified_at={{surveyMonkeyStartModifiedAt}}
 
 ### SurveyMonkey - list collector responses bulk (via integration)
-GET {{host}}/integrations/survey-monkey/collectors/{{surveyMonkeyCollectorId}}/responses/bulk?start_modified_at={{surveyMonkeyStartModifiedAt}}&simple=true
+GET {{host}}/integrations/survey-monkey/collectors/{{surveyMonkeyCollectorId}}/responses/bulk?agent_id={{agentIdForSurvey}}&start_modified_at={{surveyMonkeyStartModifiedAt}}&simple=true
 
 
 ### SurveyMonkey - list questions for a page (via integration)
 # 73215479
 @surveyMonkeyPageId = 73215472
-GET {{host}}/integrations/survey-monkey/surveys/{{surveyMonkeySurveyId}}/pages/{{surveyMonkeyPageId}}/questions
+GET {{host}}/integrations/survey-monkey/surveys/{{surveyMonkeySurveyId}}/pages/{{surveyMonkeyPageId}}/questions?agent_id={{agentIdForSurvey}}
 
 ### SurveyMonkey - list responses (via integration)
 @surveyMonkeyStartModifiedAt = 2025-02-03T00:00:00Z
-GET {{host}}/integrations/survey-monkey/responses?survey_id={{surveyMonkeySurveyId}}&start_modified_at={{surveyMonkeyStartModifiedAt}}
+GET {{host}}/integrations/survey-monkey/responses?agent_id={{agentIdForSurvey}}&survey_id={{surveyMonkeySurveyId}}&start_modified_at={{surveyMonkeyStartModifiedAt}}
 Accept: application/json
 
 ### SurveyMonkey - response details (via integration)
 @surveyMonkeyResponseId = 115036092574
-GET {{host}}/integrations/survey-monkey/responses/{{surveyMonkeyResponseId}}?survey_id={{surveyMonkeySurveyId}}
+GET {{host}}/integrations/survey-monkey/responses/{{surveyMonkeyResponseId}}?agent_id={{agentIdForSurvey}}&survey_id={{surveyMonkeySurveyId}}
 Accept: application/json
 
 ### SurveyMonkey - response context (via integration)

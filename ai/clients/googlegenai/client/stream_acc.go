@@ -32,11 +32,17 @@ type GeminiStreamAcc struct {
 
 	// Fallback counter for tool calls without IDs
 	nextToolCallID int
+
+	// Provider metadata accumulated from grounded/search responses.
+	providerProperties map[string]any
+	metadataEmitted    bool
 }
 
 // NewGeminiStreamAcc creates a new accumulator instance
 func NewGeminiStreamAcc() *GeminiStreamAcc {
-	return &GeminiStreamAcc{}
+	return &GeminiStreamAcc{
+		providerProperties: map[string]any{},
+	}
 }
 
 // Add processes a streaming chunk from Gemini
@@ -46,6 +52,7 @@ func (acc *GeminiStreamAcc) Add(chunk *genai.GenerateContentResponse) {
 	}
 
 	candidate := chunk.Candidates[0]
+	acc.captureCandidateMetadata(candidate)
 	if candidate.Content == nil {
 		return
 	}
@@ -156,4 +163,49 @@ func (acc *GeminiStreamAcc) GetThoughtDelta() string {
 	delta := current[acc.lastThoughtEmittedLen:]
 	acc.lastThoughtEmittedLen = len(current)
 	return delta
+}
+
+func (acc *GeminiStreamAcc) JustFinishedProviderProperties() (map[string]any, bool) {
+	if !acc.finished || acc.metadataEmitted || len(acc.providerProperties) == 0 {
+		return nil, false
+	}
+	acc.metadataEmitted = true
+	out := map[string]any{}
+	for k, v := range acc.providerProperties {
+		out[k] = v
+	}
+	return out, true
+}
+
+func (acc *GeminiStreamAcc) captureCandidateMetadata(candidate *genai.Candidate) {
+	if candidate == nil {
+		return
+	}
+	if m := toJSONObject(candidate.GroundingMetadata); m != nil {
+		acc.providerProperties["grounding_metadata"] = m
+	}
+	if m := toJSONObject(candidate.CitationMetadata); m != nil {
+		acc.providerProperties["citation_metadata"] = m
+	}
+	if m := toJSONObject(candidate.URLContextMetadata); m != nil {
+		acc.providerProperties["url_context_metadata"] = m
+	}
+}
+
+func toJSONObject(v any) map[string]any {
+	if v == nil {
+		return nil
+	}
+	b, err := json.Marshal(v)
+	if err != nil || len(b) == 0 || string(b) == "null" {
+		return nil
+	}
+	out := map[string]any{}
+	if err := json.Unmarshal(b, &out); err != nil {
+		return nil
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }

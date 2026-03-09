@@ -7,6 +7,7 @@ type ChatRequest struct {
 	Model           string
 	Messages        []*core.Message
 	Tools           []*core.Tool
+	WebSearch       *bool
 	Temperature     *float64
 	TopP            *float64
 	MaxOutputTokens *int64

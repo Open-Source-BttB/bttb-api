@@ -7,8 +7,8 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// runSync runs the same logic as the cron ScheduleSurveyMonkeySync: default org config,
-// all survey IDs from sm_surveys_to_agent, sync each (with advisory lock).
+// runSync runs the same logic as the cron ScheduleSurveyMonkeySync:
+// per-agent credential-linked surveys from sm_surveys_to_agent + sm_credentials, synced with advisory lock.
 func runSync(c *gin.Context) {
 	synced, err := jobs.RunSurveyMonkeySyncOnce(c.Request.Context())
 	if err != nil {

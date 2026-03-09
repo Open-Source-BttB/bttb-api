@@ -28,6 +28,11 @@
       "default": "high",
       "description": "Optional. Controls the maximum depth of the model's internal reasoning process before it produces a response. If not specified, the default is HIGH. Recommended for Gemini 3 or later models. Use with earlier models results in an error.",
       "options": ["minimal", "low", "medium", "high"]
+    },
+    "web_search": {
+      "type": "boolean",
+      "default": false,
+      "description": "Enable hosted web search/grounding for this model when supported."
     }
   }
 }

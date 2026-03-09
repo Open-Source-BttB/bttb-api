@@ -44,28 +44,28 @@ CREATE TABLE IF NOT EXISTS sm_survey_responses (
     UNIQUE (user_email, survey_id, response_id)
 );
 
-CREATE TABLE IF NOT EXISTS sm_organization_configs (
+CREATE TABLE IF NOT EXISTS sm_credentials (
     id BIGSERIAL PRIMARY KEY,
-    organization TEXT NOT NULL UNIQUE,
-    app_name TEXT NULL,
-    client_id TEXT NOT NULL,
-    client_secret TEXT NOT NULL,
+    name TEXT NULL,
     access_token TEXT NOT NULL,
     api_base_url TEXT NOT NULL DEFAULT 'https://api.surveymonkey.com/v3',
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    last_verified_at TIMESTAMPTZ NULL,
+    last_verify_error TEXT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 -- Survey Monkey survey → agent relationship (one survey per agent; a survey can be attached to multiple agents).
--- org_config_id links to sm_organization_configs; meta is JSON for dynamic settings (e.g. button_label for email).
+-- credential_id links to sm_credentials; survey_id NULL when credential is linked but no survey selected yet; meta is JSON for dynamic settings (e.g. button_label for email).
 CREATE TABLE IF NOT EXISTS sm_surveys_to_agent (
     agent_id UUID NOT NULL PRIMARY KEY REFERENCES agents(id) ON DELETE CASCADE,
-    survey_id TEXT NOT NULL,
-    org_config_id BIGINT NULL REFERENCES sm_organization_configs(id) ON DELETE SET NULL,
+    survey_id TEXT NULL,
+    credential_id BIGINT NULL REFERENCES sm_credentials(id) ON DELETE SET NULL,
     meta JSONB NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_sm_surveys_to_agent_survey_id ON sm_surveys_to_agent (survey_id);
-CREATE INDEX IF NOT EXISTS idx_sm_surveys_to_agent_org_config_id ON sm_surveys_to_agent (org_config_id);
+CREATE INDEX IF NOT EXISTS idx_sm_surveys_to_agent_credential_id ON sm_surveys_to_agent (credential_id);
+CREATE INDEX IF NOT EXISTS idx_sm_credentials_active ON sm_credentials (is_active);

@@ -23,6 +23,10 @@ type GenerateOptions struct {
 	ThinkingBudget *int64
 	ThinkingLevel  *string
 
+	// Provider-agnostic hosted web search toggle.
+	// Each provider maps this to its native search/grounding capability.
+	WebSearch *bool
+
 	// Sequences that will stop generation
 	StopSequences []string
 }

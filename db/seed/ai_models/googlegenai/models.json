@@ -5,10 +5,11 @@
     "description": "The best model in the world for multimodal understanding, and our most powerful agentic and vibe-coding model yet, delivering richer visuals and deeper interactivity, all built on a foundation of state-of-the-art reasoning.",
     "is_active": true,
     "is_enabled": true,
-    "config_params": ["temperature", "thinking_level"],
+    "config_params": ["temperature", "thinking_level", "web_search"],
     "parameters": {
       "temperature": 1,
-      "thinking_level": "high"
+      "thinking_level": "high",
+      "web_search": false
     },
     "override_parameters": {
       "thinking_level": {
@@ -23,10 +24,11 @@
     "description": "Most balanced model built for speed, scale, and frontier intelligence.",
     "is_active": true,
     "is_enabled": true,
-    "config_params": ["temperature", "thinking_level"],
+    "config_params": ["temperature", "thinking_level", "web_search"],
     "parameters": {
       "temperature": 1,
-      "thinking_level": "high"
+      "thinking_level": "high",
+      "web_search": false
     }
   },
   {
@@ -35,9 +37,10 @@
     "description": "best model in terms of price-performance, offering well-rounded capabilities. 2.5 Flash is best for large scale processing, low-latency, high volume tasks that require thinking, and agentic use cases.",
     "is_active": true,
     "is_enabled": true,
-    "config_params": ["temperature", "thinking", "thinking_budget"],
+    "config_params": ["temperature", "thinking", "thinking_budget", "web_search"],
     "parameters": {
-      "temperature": 1
+      "temperature": 1,
+      "web_search": false
     }
   },
   {
@@ -46,9 +49,10 @@
     "description": "Fastest flash model optimized for cost-efficiency and high throughput.",
     "is_active": true,
     "is_enabled": true,
-    "config_params": ["temperature", "thinking", "thinking_budget"],
+    "config_params": ["temperature", "thinking", "thinking_budget", "web_search"],
     "parameters": {
-      "temperature": 1
+      "temperature": 1,
+      "web_search": false
     }
   },
   {
@@ -57,9 +61,10 @@
     "description": "State-of-the-art thinking model, capable of reasoning over complex problems in code, math, and STEM, as well as analyzing large datasets, codebases, and documents using long context.",
     "is_active": true,
     "is_enabled": true,
-    "config_params": ["temperature", "thinking", "thinking_budget"],
+    "config_params": ["temperature", "thinking", "thinking_budget", "web_search"],
     "parameters": {
-      "temperature": 1
+      "temperature": 1,
+      "web_search": false
     },
     "override_parameters": {
       "thinking": {

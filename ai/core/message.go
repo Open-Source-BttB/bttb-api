@@ -98,7 +98,7 @@ type Metadata struct {
 
 	Errors []ErrorInfo
 
-	ProviderProperties map[string]string
+	ProviderProperties map[string]any
 }
 
 // ToolCall represents a specific tool invocation request

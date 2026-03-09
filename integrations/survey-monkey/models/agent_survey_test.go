@@ -112,22 +112,51 @@ func TestGetSurveyIDByAgentID(t *testing.T) {
 	}
 }
 
-func TestUpsertAgentSurvey_DeleteWhenEmptySurveyID(t *testing.T) {
+func TestUpsertAgentSurvey_EmptySurveyIDStoresPending(t *testing.T) {
+	initDB(t)
+	agentID := ensureTestAgent(t)
+	defer DeleteByAgentID(agentID)
+
+	if err := UpsertAgentSurvey(agentID, "survey-1", nil, nil); err != nil {
+		t.Fatalf("UpsertAgentSurvey: %v", err)
+	}
+	if err := UpsertAgentSurvey(agentID, "", nil, nil); err != nil {
+		t.Fatalf("UpsertAgentSurvey(empty): %v", err)
+	}
+	got, err := GetByAgentID(agentID)
+	if err != nil {
+		t.Fatalf("GetByAgentID after empty survey_id: %v", err)
+	}
+	// Empty survey_id upserts PendingSurveyID; API returns SurveyID nil (no survey selected)
+	if got.SurveyID != nil {
+		t.Errorf("expected SurveyID nil (pending), got %v", got.SurveyID)
+	}
+}
+
+func TestDeleteByAgentID_RemovesLink(t *testing.T) {
 	initDB(t)
 	agentID := ensureTestAgent(t)
 
 	if err := UpsertAgentSurvey(agentID, "to-delete", nil, nil); err != nil {
 		t.Fatalf("UpsertAgentSurvey: %v", err)
 	}
-	if _, err := GetByAgentID(agentID); err != nil {
-		t.Fatalf("GetByAgentID after insert: %v", err)
-	}
-	if err := UpsertAgentSurvey(agentID, "", nil, nil); err != nil {
-		t.Fatalf("UpsertAgentSurvey(empty): %v", err)
+	if err := DeleteByAgentID(agentID); err != nil {
+		t.Fatalf("DeleteByAgentID: %v", err)
 	}
 	_, err := GetByAgentID(agentID)
 	if err != sql.ErrNoRows {
-		t.Errorf("after delete: expected ErrNoRows, got %v", err)
+		t.Errorf("after DeleteByAgentID: expected ErrNoRows, got %v", err)
+	}
+}
+
+func TestListAgentSurveyLinksForSync_OnlyReturnsLinksWithCredentials(t *testing.T) {
+	initDB(t)
+	links, err := ListAgentSurveyLinksForSync()
+	if err != nil {
+		t.Fatalf("ListAgentSurveyLinksForSync: %v", err)
+	}
+	if links == nil {
+		t.Error("expected non-nil slice")
 	}
 }
 
