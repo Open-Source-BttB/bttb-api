@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"fmt"
 	"html/template"
+	"strings"
 	"time"
 )
 
@@ -15,6 +16,13 @@ type TemplateData struct {
 	Year                int
 	AppName             string
 	ExpirationTimeHours int
+	PrimaryColor        string
+	DailyTitle          string
+	DailyHeader         string
+	DailyGreetingPrefix string
+	DailyIntro          string
+	DailyButtonLabel    string
+	DailyRecoTag        string
 }
 
 type RecommendationLink struct {
@@ -33,9 +41,11 @@ type LoginEmailData struct {
 
 // GetLoginEmailTemplate returns both HTML and plain text versions of the login email
 func GetLoginEmailTemplate(params LoginEmailData) (string, string, error) {
+	profile := utils.CurrentSiteProfile()
 	params.Year = time.Now().Year()
 	params.AppName = utils.GetEnv("APP_NAME", "GO-APP")
 	params.ExpirationTimeHours = EXPIRATION_TIME_HOURS
+	params.PrimaryColor = profile.PrimaryColor
 
 	// Get HTML version
 	htmlContent, err := executeTemplate(loginHTMLTemplate, params)
@@ -53,9 +63,24 @@ func GetLoginEmailTemplate(params LoginEmailData) (string, string, error) {
 }
 
 func GetDailyAuthEmailTemplate(params LoginEmailData) (string, string, error) {
+	profile := utils.CurrentSiteProfile()
+	copy := utils.CurrentDailyAuthCopy()
+
 	params.Year = time.Now().Year()
 	params.AppName = utils.GetEnv("APP_NAME", "GO-APP")
 	params.ExpirationTimeHours = EXPIRATION_TIME_HOURS
+	params.PrimaryColor = profile.PrimaryColor
+	params.DailyTitle = copy.Title
+	params.DailyHeader = copy.Header
+	params.DailyGreetingPrefix = copy.GreetingPrefix
+	params.DailyIntro = copy.Intro
+	params.DailyButtonLabel = copy.ButtonLabel
+	params.DailyRecoTag = copy.RecommendationsTag
+
+	params.DailyTitle = fillWithAppName(params.DailyTitle, params.AppName)
+	params.DailyHeader = fillWithAppName(params.DailyHeader, params.AppName)
+	params.DailyIntro = fillWithAppName(params.DailyIntro, params.AppName)
+	params.DailyButtonLabel = fillWithAppName(params.DailyButtonLabel, params.AppName)
 
 	// Get HTML version
 	htmlContent, err := executeTemplate(dailyAuthHTMLTemplate, params)
@@ -84,6 +109,13 @@ func executeTemplate(tmpl string, data interface{}) (string, error) {
 	}
 
 	return buf.String(), nil
+}
+
+func fillWithAppName(templateValue, appName string) string {
+	if strings.Contains(templateValue, "%s") {
+		return fmt.Sprintf(templateValue, appName)
+	}
+	return templateValue
 }
 
 // loginHTMLTemplate is the HTML template for login emails
@@ -127,7 +159,7 @@ const loginHTMLTemplate = `<!DOCTYPE html>
                                         <table role="presentation" border="0" cellspacing="0" cellpadding="0" style="margin: 0 auto;">
                                             <tr>
                                                 <td style="text-align: center;">
-                                                    <a href="{{.LoginURL}}" style="background-color: #D25E2A; color: #ffffff; display: inline-block; padding: 15px 30px; text-decoration: none; border-radius: 5px; font-weight: bold;">Sign In to {{.AppName}}</a>
+                                                    <a href="{{.LoginURL}}" style="background-color: {{.PrimaryColor}}; color: #ffffff; display: inline-block; padding: 15px 30px; text-decoration: none; border-radius: 5px; font-weight: bold;">Sign In to {{.AppName}}</a>
                                                 </td>
                                             </tr>
                                         </table>
@@ -175,7 +207,7 @@ const dailyAuthHTMLTemplate = `<!DOCTYPE html>
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Start Your Spiritual Fitness Workout</title>
+    <title>{{.DailyTitle}}</title>
 </head>
 <body style="margin: 0; padding: 0; font-family: Arial, sans-serif; background-color: #f4f4f4;">
     <table role="presentation" width="100%" border="0" cellspacing="0" cellpadding="0" style="min-width: 100%;">
@@ -185,7 +217,7 @@ const dailyAuthHTMLTemplate = `<!DOCTYPE html>
                 <table role="presentation" width="100%" style="max-width: 600px; margin: 0 auto; background-color: #ffffff; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
                     <tr>
                         <td style="padding: 20px 0; text-align: center; background-color: #ffffff; border-top-left-radius: 8px; border-top-right-radius: 8px;">
-                            <h2 style="color: #000000; margin: 0;">Start Your Spiritual Fitness Workout</h2>
+                            <h2 style="color: #000000; margin: 0;">{{.DailyHeader}}</h2>
                         </td>
                     </tr>
                     <tr>
@@ -194,14 +226,14 @@ const dailyAuthHTMLTemplate = `<!DOCTYPE html>
                                 <tr>
                                     <td style="padding: 0 0 20px 0;">
                                         <p style="margin: 0; font-size: 16px; line-height: 24px; color: #000000;">
-                                            Hi {{ .Name}},
+                                            {{.DailyGreetingPrefix}} {{.Name}},
                                         </p>
                                     </td>
                                 </tr>
                                 <tr>
                                     <td style="padding: 0 0 20px 0;">
                                         <p style="margin: 0; font-size: 16px; line-height: 24px; color: #000000;">
-                                            Click the button to start your Spiritual Fitness Workout! Be sure to stay tuned until the end where you will complete your daily routine by engaging with the BTTB Librarian for personalized coaching and daily activities.
+                                            {{.DailyIntro}}
                                         </p>
                                     </td>
                                 </tr>
@@ -210,7 +242,7 @@ const dailyAuthHTMLTemplate = `<!DOCTYPE html>
                                         <table role="presentation" border="0" cellspacing="0" cellpadding="0" style="margin: 0 auto;">
                                             <tr>
                                                 <td style="text-align: center;">
-                                                    <a href="{{.LoginURL}}" style="background-color: #D25E2A; color: #ffffff; display: inline-block; padding: 15px 30px; text-decoration: none; border-radius: 5px; font-weight: bold;">Start Workout</a>
+                                                    <a href="{{.LoginURL}}" style="background-color: {{.PrimaryColor}}; color: #ffffff; display: inline-block; padding: 15px 30px; text-decoration: none; border-radius: 5px; font-weight: bold;">{{.DailyButtonLabel}}</a>
                                                 </td>
                                             </tr>
                                         </table>
@@ -220,11 +252,11 @@ const dailyAuthHTMLTemplate = `<!DOCTYPE html>
                                 <tr>
                                     <td style="padding: 0 0 20px 0; text-align: left;">
                                         <p style="margin: 0 0 10px 0; font-size: 16px; line-height: 24px; color: #000000;">
-                                            Click {{if eq (len .RecommendationLinks) 1}}the link{{else}}the links{{end}} below to view recommendations from the Christian Analyst based on the survey data we have.
+                                            Click {{if eq (len .RecommendationLinks) 1}}the link{{else}}the links{{end}} below to view recommendations {{.DailyRecoTag}}.
                                         </p>
                                         {{range .RecommendationLinks}}
                                         <div style="margin: 8px 0 0 0;">
-                                            <a href="{{.URL}}" style="color: #D25E2A; text-decoration: underline; font-weight: bold;">{{.Label}}</a>
+                                            <a href="{{.URL}}" style="color: {{.PrimaryColor}}; text-decoration: underline; font-weight: bold;">{{.Label}}</a>
                                         </div>
                                         {{end}}
                                     </td>
@@ -244,7 +276,7 @@ const dailyAuthHTMLTemplate = `<!DOCTYPE html>
                         <td style="padding: 20px; text-align: center; background-color: #f8f9fa; border-bottom-left-radius: 8px; border-bottom-right-radius: 8px;">
                             <p style="margin: 0 0 12px 0; font-size: 12px; line-height: 20px; color: #999999;">
                                 If you no longer want daily or occasional emails, you can unsubscribe:
-                                <a href="{{.UnsubscribeURL}}" style="color: #D25E2A; text-decoration: underline;">Unsubscribe</a>
+                                <a href="{{.UnsubscribeURL}}" style="color: {{.PrimaryColor}}; text-decoration: underline;">Unsubscribe</a>
                             </p>
                             <p style="margin: 0; font-size: 12px; line-height: 20px; color: #999999;">
                                 &copy; {{.Year}} {{.AppName}}. All rights reserved.<br>
@@ -258,9 +290,9 @@ const dailyAuthHTMLTemplate = `<!DOCTYPE html>
 </body>
 </html>`
 
-const dailyAuthTextTemplate = `Hi {{.Name}},
+const dailyAuthTextTemplate = `{{.DailyGreetingPrefix}} {{.Name}},
 
-Click the button to start your Spiritual Fitness Workout! Be sure to stay tuned until the end where you will complete your daily routine by engaging with the Librarian for personalized coaching and daily activities.
+{{.DailyIntro}}
 
 {{.LoginURL}}
 

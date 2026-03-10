@@ -22,6 +22,8 @@ func main() {
 	}
 
 	db.InitDB()
+	utils.InitCookieNames()
+	jobs.InitJobQueue()
 
 	// Initialize background services (email processing, etc.)
 	routes.InitBackgroundServices()
@@ -29,12 +31,7 @@ func main() {
 	server := gin.Default()
 
 	config := cors.DefaultConfig()
-	config.AllowOrigins = []string{
-		"https://w3.bttb.ai",
-		"https://www.bttb.ai",
-		"https://bttb.ai",
-		"http://localhost:3000",
-	}
+	config.AllowOrigins = utils.CurrentSiteProfile().CORSOrigins
 	config.AllowAllOrigins = false
 	config.AllowCredentials = true
 	config.AllowHeaders = []string{

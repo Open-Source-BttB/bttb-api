@@ -12,13 +12,22 @@ import (
 )
 
 // Cookie names and durations
-const (
+var (
 	AccessTokenCookie  = "access_token"
 	RefreshTokenCookie = "refresh_token"
+)
+
+const (
 	AccessTokenMaxAge  = 3600 * 2      // 2 hours
 	RefreshTokenMaxAge = 3600 * 24 * 7 // 7 days
 	DefaultMaxAge      = 86400         // 24 hours
 )
+
+func InitCookieNames() {
+	profile := CurrentSiteProfile()
+	AccessTokenCookie = profile.AccessTokenCookie
+	RefreshTokenCookie = profile.RefreshTokenCookie
+}
 
 // SetCookie sets a cookie
 // @param c *gin.Context

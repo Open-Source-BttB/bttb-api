@@ -15,6 +15,7 @@ type NewUserEmailData struct {
 	UnsubscribeURL      string
 	Year                int
 	AppName             string
+	PrimaryColor        string
 }
 
 type RecommendationLink struct {
@@ -26,6 +27,9 @@ func GetNewUserEmailTemplate(params NewUserEmailData) (string, string, error) {
 	params.Year = time.Now().Year()
 	if params.AppName == "" {
 		params.AppName = utils.GetEnv("APP_NAME", "GO-APP")
+	}
+	if params.PrimaryColor == "" {
+		params.PrimaryColor = utils.CurrentSiteProfile().PrimaryColor
 	}
 
 	htmlContent, err := executeTemplate(newUserHTMLTemplate, params)
@@ -81,7 +85,7 @@ const newUserHTMLTemplate = `<!DOCTYPE html>
                             <div style="text-align: left; margin: 8px 0 0 0;">
                                 {{range .RecommendationLinks}}
                                 <div style="margin: 16px 0 0 0;">
-                                    <a href="{{.URL}}" style="color: #D25E2A; text-decoration: underline; font-weight: bold;">
+                                    <a href="{{.URL}}" style="color: {{.PrimaryColor}}; text-decoration: underline; font-weight: bold;">
                                         {{.Label}}
                                     </a>
                                 </div>
@@ -101,7 +105,7 @@ const newUserHTMLTemplate = `<!DOCTYPE html>
                         <td style="padding: 20px; text-align: center; background-color: #f8f9fa; border-bottom-left-radius: 8px; border-bottom-right-radius: 8px;">
                             <p style="margin: 0 0 12px 0; font-size: 12px; line-height: 20px; color: #999999;">
                                 If you no longer want emails, you can unsubscribe:
-                                <a href="{{.UnsubscribeURL}}" style="color: #D25E2A; text-decoration: underline;">Unsubscribe</a>
+                                <a href="{{.UnsubscribeURL}}" style="color: {{.PrimaryColor}}; text-decoration: underline;">Unsubscribe</a>
                             </p>
                             <p style="margin: 0; font-size: 12px; line-height: 20px; color: #999999;">
                                 &copy; {{.Year}} {{.AppName}}. All rights reserved.

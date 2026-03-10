@@ -24,6 +24,8 @@ type unsubscribePageData struct {
 	AppName              string
 	AppURL               string
 	LogoURL              string
+	PrimaryColor         string
+	LogoMaxHeight        string
 	ShowAppLinkInMessage bool
 }
 
@@ -44,10 +46,10 @@ const unsubscribeHTMLTemplate = `<!DOCTYPE html>
               {{if .AppURL}}
                 {{if .LogoURL}}
                   <a href="{{.AppURL}}" style="display:inline-block;margin-bottom:12px;">
-                    <img src="{{.LogoURL}}" alt="{{.AppName}}" style="max-height:40px;max-width:160px;">
+                    <img src="{{.LogoURL}}" alt="{{.AppName}}" style="max-height:{{.LogoMaxHeight}};max-width:160px;">
                   </a>
                 {{else}}
-                  <a href="{{.AppURL}}" style="display:inline-block; margin-bottom:12px; text-decoration:none; font-size:24px; font-weight:bold; color:#D25E2A;">
+                  <a href="{{.AppURL}}" style="display:inline-block; margin-bottom:12px; text-decoration:none; font-size:24px; font-weight:bold; color:{{.PrimaryColor}};">
                     {{.AppName}}
                   </a>
                 {{end}}
@@ -67,7 +69,7 @@ const unsubscribeHTMLTemplate = `<!DOCTYPE html>
               {{if .ShowForm}}
               <form method="POST" action="/unsubscribe">
                 <input type="hidden" name="token" value="{{.Token}}">
-                <button type="submit" style="background-color:#D25E2A;color:#ffffff;border:none;padding:12px 20px;border-radius:5px;font-weight:bold;cursor:pointer;">
+                <button type="submit" style="background-color:{{.PrimaryColor}};color:#ffffff;border:none;padding:12px 20px;border-radius:5px;font-weight:bold;cursor:pointer;">
                   {{.ButtonLabel}}
                 </button>
               </form>
@@ -99,6 +101,13 @@ func renderUnsubscribePage(c *gin.Context, statusCode int, data unsubscribePageD
 	}
 	if data.LogoURL == "" {
 		data.LogoURL = utils.GetEnv("APP_LOGO_URL", "")
+	}
+	profile := utils.CurrentSiteProfile()
+	if data.PrimaryColor == "" {
+		data.PrimaryColor = profile.PrimaryColor
+	}
+	if data.LogoMaxHeight == "" {
+		data.LogoMaxHeight = profile.UnsubscribeLogoMaxHeight
 	}
 	tmpl, err := template.New("unsubscribe").Parse(unsubscribeHTMLTemplate)
 	if err != nil {

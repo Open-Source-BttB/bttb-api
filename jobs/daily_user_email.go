@@ -201,7 +201,13 @@ func sendDailyEmailForConfirmedUser(appUrlApi string, user models.User, batchSur
 		return 0, 1
 	}
 	log.Printf("Sending email to %s", user.Email)
-	sendEmailJobWithTemplateFn(user.Email, "🙏 Daily Reminder - BTTB Spiritual Fitness Workout", textContent, htmlContent)
+	profile := utils.CurrentSiteProfile()
+	subject := profile.DailyEmailSubject
+	if subject == "" {
+		// Use a default subject if all else fails
+		subject = "Daily Reminder - Please check your account"
+	}
+	sendEmailJobWithTemplateFn(user.Email, subject, textContent, htmlContent)
 	return 1, 0
 }
 

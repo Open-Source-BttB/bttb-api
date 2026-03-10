@@ -1,6 +1,7 @@
 package jobs
 
 import (
+	"bttb/utils"
 	"log"
 )
 
@@ -11,6 +12,14 @@ type Job interface {
 
 // Global job queue channel
 var JobQueue = make(chan Job, 500)
+
+func InitJobQueue() {
+	queueSize := utils.CurrentSiteProfile().JobQueueSize
+	if queueSize < 1 {
+		queueSize = 100
+	}
+	JobQueue = make(chan Job, queueSize)
+}
 
 // ProcessJobs processes jobs from the queue
 // Supports different job types: EmailJob, NotificationJob, etc.
