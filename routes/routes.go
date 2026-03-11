@@ -161,7 +161,8 @@ func RegisterRoutes(server *gin.Engine) {
 	// Agent management
 	authenticatedWithRole.GET("/agents", listAgents)
 	authenticatedWithRole.POST("/agents", createAgent)
-	authenticatedWithRole.PATCH("/agents/:id", updateAgent)
+	authenticatedWithRole.PUT("/agents/:id", putAgent)
+	authenticatedWithRole.PATCH("/agents/:id", patchAgent)
 	authenticatedWithRole.DELETE("/agents/:id", deleteAgent)
 
 	// superAdmin := authenticated.Group("/")

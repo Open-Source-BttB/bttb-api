@@ -1,15 +1,17 @@
 package routes
 
 import (
-	"bttb/middlewares"
-	"bttb/models"
 	"database/sql"
+	"encoding/json"
 	"log"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
+
+	"bttb/middlewares"
+	"bttb/models"
 )
 
 // agentListEntry is used when mine=true to include last interaction time for agents the user chatted with but doesn't own.
@@ -119,7 +121,8 @@ func getAgent(c *gin.Context) {
 	c.JSON(http.StatusOK, &resp)
 }
 
-type upsertAgentRequest struct {
+// putAgentRequest is used for PUT (full replace). Missing fields are set to nil/empty.
+type putAgentRequest struct {
 	Name          string  `json:"name"`
 	Description   *string `json:"description"`
 	Personality   *string `json:"personality"`
@@ -127,6 +130,52 @@ type upsertAgentRequest struct {
 	IsStock       *bool   `json:"is_stock"`
 	IsPublic      *bool   `json:"is_public"`
 	IsMarketplace *bool   `json:"is_marketplace"`
+}
+
+// optionalString tracks whether a JSON key was present (PATCH: omit = leave existing).
+type optionalString struct {
+	Present bool
+	Value   *string
+}
+
+func (o *optionalString) UnmarshalJSON(data []byte) error {
+	o.Present = true
+	if len(data) == 4 && string(data) == "null" {
+		o.Value = nil
+		return nil
+	}
+	var s string
+	if err := json.Unmarshal(data, &s); err != nil {
+		return err
+	}
+	o.Value = &s
+	return nil
+}
+
+// optionalBool tracks whether a JSON key was present (PATCH: omit = leave existing).
+type optionalBool struct {
+	Present bool
+	Value   bool
+}
+
+func (o *optionalBool) UnmarshalJSON(data []byte) error {
+	o.Present = true
+	if len(data) == 4 && string(data) == "null" {
+		o.Value = false
+		return nil
+	}
+	return json.Unmarshal(data, &o.Value)
+}
+
+// patchAgentRequest is used for PATCH (partial update). Only present fields are applied.
+type patchAgentRequest struct {
+	Name          optionalString `json:"name"`
+	Description   optionalString `json:"description"`
+	Personality   optionalString `json:"personality"`
+	Intro         optionalString `json:"intro"`
+	IsStock       optionalBool   `json:"is_stock"`
+	IsPublic      optionalBool   `json:"is_public"`
+	IsMarketplace optionalBool   `json:"is_marketplace"`
 }
 
 // createAgent creates a new agent owned by the authenticated user
@@ -142,7 +191,7 @@ func createAgent(c *gin.Context) {
 		return
 	}
 
-	var req upsertAgentRequest
+	var req putAgentRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request body"})
 		return
@@ -155,11 +204,12 @@ func createAgent(c *gin.Context) {
 	agent := &models.Agent{
 		Name: req.Name,
 	}
-	// optional fields (missing or empty intro is stored as NULL → system default)
 	agent.CreatorID = &userID
 	agent.Description = req.Description
 	agent.Personality = req.Personality
-	agent.Intro = req.Intro
+	if req.Intro != nil && strings.TrimSpace(*req.Intro) != "" {
+		agent.Intro = req.Intro
+	}
 	if req.IsStock != nil {
 		agent.IsStock = *req.IsStock
 	}
@@ -176,8 +226,8 @@ func createAgent(c *gin.Context) {
 	c.JSON(http.StatusCreated, agent)
 }
 
-// updateAgent updates mutable fields of an agent the user owns
-func updateAgent(c *gin.Context) {
+// putAgent fully replaces an agent (PUT). Any field missing in the body is set to nil/empty.
+func putAgent(c *gin.Context) {
 	id := c.Param("id")
 	a, err := models.GetAgentByID(id)
 	if err != nil {
@@ -185,35 +235,84 @@ func updateAgent(c *gin.Context) {
 		return
 	}
 
-	var req upsertAgentRequest
+	var req putAgentRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request body"})
 		return
 	}
 
-	if req.Name != "" {
-		a.Name = req.Name
-	}
-	if req.Description != nil {
-		a.Description = req.Description
-	}
-	if req.Personality != nil {
-		a.Personality = req.Personality
-	}
-	// Missing, null, or empty intro → clear in DB (NULL = use system default)
-	if req.Intro != nil && *req.Intro != "" && strings.TrimSpace(*req.Intro) != "" {
+	a.Name = req.Name
+	a.Description = req.Description
+	if req.Intro != nil && strings.TrimSpace(*req.Intro) != "" {
 		a.Intro = req.Intro
 	} else {
 		a.Intro = nil
 	}
 	if req.IsStock != nil {
 		a.IsStock = *req.IsStock
+	} else {
+		a.IsStock = false
 	}
 	if req.IsPublic != nil {
 		a.IsPublic = *req.IsPublic
+	} else {
+		a.IsPublic = false
 	}
 	if req.IsMarketplace != nil {
 		a.IsMarketplace = *req.IsMarketplace
+	} else {
+		a.IsMarketplace = false
+	}
+
+	if err := a.Update(); err != nil {
+		c.AbortWithError(http.StatusInternalServerError, err)
+		return
+	}
+	c.JSON(http.StatusOK, a)
+}
+
+// patchAgent updates only fields that are present in the body (PATCH). Omitted fields are left unchanged.
+func patchAgent(c *gin.Context) {
+	id := c.Param("id")
+	a, err := models.GetAgentByID(id)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Agent not found"})
+		return
+	}
+
+	var req patchAgentRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request body"})
+		return
+	}
+
+	if req.Name.Present {
+		a.Name = ""
+		if req.Name.Value != nil {
+			a.Name = *req.Name.Value
+		}
+	}
+	if req.Description.Present {
+		a.Description = req.Description.Value
+	}
+	if req.Personality.Present {
+		a.Personality = req.Personality.Value
+	}
+	if req.Intro.Present {
+		if req.Intro.Value != nil && strings.TrimSpace(*req.Intro.Value) != "" {
+			a.Intro = req.Intro.Value
+		} else {
+			a.Intro = nil
+		}
+	}
+	if req.IsStock.Present {
+		a.IsStock = req.IsStock.Value
+	}
+	if req.IsPublic.Present {
+		a.IsPublic = req.IsPublic.Value
+	}
+	if req.IsMarketplace.Present {
+		a.IsMarketplace = req.IsMarketplace.Value
 	}
 
 	if err := a.Update(); err != nil {
