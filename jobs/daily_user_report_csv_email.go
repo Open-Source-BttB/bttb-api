@@ -48,6 +48,7 @@ func (j DailyUserReportCSVEmailJob) Execute() error {
 			metrics.ReportDateMetricKey,
 			metrics.UserProfileMetricKey,
 			metrics.VideoProgressMetricKey,
+			metrics.RelatedVideoProgressMetricKey,
 			metrics.UserAIMessagesMetricKey,
 			metrics.UserPLevelMetricKey,
 		},

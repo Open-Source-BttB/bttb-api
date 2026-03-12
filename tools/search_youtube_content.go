@@ -102,6 +102,7 @@ func SearchYouTubeContent(ctx context.Context, args *SearchYouTubeContentParams)
 
 	// Format results for the LLM
 	formattedResults := make([]map[string]interface{}, 0, len(results))
+	videoIDs := make([]string, 0, len(results))
 	for _, content := range results {
 		result := map[string]interface{}{
 			"youtube_id": "",
@@ -110,6 +111,7 @@ func SearchYouTubeContent(ctx context.Context, args *SearchYouTubeContentParams)
 
 		if content.YouTubeID != nil {
 			result["youtube_id"] = *content.YouTubeID
+			videoIDs = append(videoIDs, *content.YouTubeID)
 		}
 		if content.Title != nil {
 			result["title"] = *content.Title
@@ -128,6 +130,17 @@ func SearchYouTubeContent(ctx context.Context, args *SearchYouTubeContentParams)
 		}
 
 		formattedResults = append(formattedResults, result)
+	}
+
+	// Persist recommendation records for later progress tracking/reporting.
+	userID, _ := ctx.Value("user_id").(string)
+	conversationID, _ := ctx.Value("conversation_id").(string)
+	userID = strings.TrimSpace(userID)
+	conversationID = strings.TrimSpace(conversationID)
+	if userID != "" && conversationID != "" && len(videoIDs) > 0 {
+		if err := models.BulkInsertYoutubeRVTracking(userID, conversationID, query, videoIDs); err != nil {
+			log.Printf("SearchYouTubeContent: failed to persist youtube_rv_tracking records: %v", err)
+		}
 	}
 
 	return map[string]interface{}{

@@ -98,6 +98,7 @@ func RegisterRoutes(server *gin.Engine) {
 	// Workouts (read-only for users)
 	authenticated.GET("/workout/:day", getWorkoutForDay)
 	authenticated.POST("/workout/progress", upsertWorkoutProgress)
+	authenticated.POST("/related-video/progress", upsertRelatedVideoProgress)
 
 	// YouTube content (search - used by AI tools)
 	authenticated.POST("/youtube/content/search", searchYouTubeContent)
