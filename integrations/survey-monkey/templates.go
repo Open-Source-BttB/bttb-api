@@ -85,7 +85,7 @@ const newUserHTMLTemplate = `<!DOCTYPE html>
                             <div style="text-align: left; margin: 8px 0 0 0;">
                                 {{range .RecommendationLinks}}
                                 <div style="margin: 16px 0 0 0;">
-                                    <a href="{{.URL}}" style="color: {{.PrimaryColor}}; text-decoration: underline; font-weight: bold;">
+                                    <a href="{{.URL}}" style="color: {{$.PrimaryColor}}; text-decoration: underline; font-weight: bold;">
                                         {{.Label}}
                                     </a>
                                 </div>
