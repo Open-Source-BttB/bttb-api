@@ -256,7 +256,7 @@ const dailyAuthHTMLTemplate = `<!DOCTYPE html>
                                         </p>
                                         {{range .RecommendationLinks}}
                                         <div style="margin: 8px 0 0 0;">
-                                            <a href="{{.URL}}" style="color: {{.PrimaryColor}}; text-decoration: underline; font-weight: bold;">{{.Label}}</a>
+                                            <a href="{{.URL}}" style="color: {{$.PrimaryColor}}; text-decoration: underline; font-weight: bold;">{{.Label}}</a>
                                         </div>
                                         {{end}}
                                     </td>
