@@ -24,7 +24,7 @@ const SearchYouTubeContentJSONSchema string = `{
   "properties": {
     "query": {
       "type": "string",
-      "description": "Semantic query to search for relevant videos. Use AT LEAST two words (e.g., 'prayer for anxiety', 'lust and joy'). Be specific about topics, themes, or concepts the user is interested in."
+      "description": "Semantic query to search for relevant videos. Be specific about topics, themes, or concepts the user is interested in."
     }
   },
   "required": ["query"],
