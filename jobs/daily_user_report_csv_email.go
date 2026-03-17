@@ -10,6 +10,7 @@ import (
 	"bttb/reporting/exporters"
 	"bttb/reporting/metrics"
 	"bttb/templates"
+	"bttb/utils"
 )
 
 // DailyUserReportCSVEmailJob sends daily user report emails to admins with CSV attachment
@@ -47,8 +48,7 @@ func (j DailyUserReportCSVEmailJob) Execute() error {
 		Metrics: []string{
 			metrics.ReportDateMetricKey,
 			metrics.UserProfileMetricKey,
-			metrics.VideoProgressMetricKey,
-			metrics.RelatedVideoProgressMetricKey,
+			metrics.VideoDetailMetricKey,
 			metrics.UserAIMessagesMetricKey,
 			metrics.UserPLevelMetricKey,
 		},
@@ -93,11 +93,12 @@ func (j DailyUserReportCSVEmailJob) Execute() error {
 		return err
 	}
 
+	appName := utils.GetEnv("APP_NAME", "")
 	emailsSent := 0
 	for _, adminEmail := range adminEmails {
 		SendEmailJobWithAttachment(
 			adminEmail,
-			fmt.Sprintf("Daily User Report BTTB.ai - %s", reportDate),
+			fmt.Sprintf("Daily User Report %s - %s", appName, reportDate),
 			textContent,
 			htmlContent,
 			[]EmailAttachment{attachment},

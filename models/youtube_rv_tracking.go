@@ -82,3 +82,36 @@ func UpsertYoutubeRVProgress(t YoutubeRVTracking) error {
 	`, t.UserID, t.YtVideoID, strings.TrimSpace(t.Query), t.ConversationID, t.Ready, t.Start, t.Q25, t.Q50, t.Q75, t.Complete)
 	return err
 }
+
+func ListYoutubeRVTrackingYouTubeIDsByConversationID(conversationID string) ([]string, error) {
+	conversationID = strings.TrimSpace(conversationID)
+	if conversationID == "" {
+		return nil, errors.New("conversation_id is required")
+	}
+
+	rows, err := db.DB.Query(`
+		SELECT DISTINCT yt_video_id
+		FROM youtube_rv_tracking
+		WHERE conversation_id = $1
+	`, conversationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	ids := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		id = strings.TrimSpace(id)
+		if id != "" {
+			ids = append(ids, id)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return ids, nil
+}

@@ -24,7 +24,7 @@ const SearchYouTubeContentJSONSchema string = `{
   "properties": {
     "query": {
       "type": "string",
-      "description": "Semantic query to search for relevant videos. Be specific about topics, themes, or concepts the user is interested in."
+      "description": "Semantic query to search for relevant videos. Use AT LEAST two words (e.g., 'prayer for anxiety', 'lust and joy'). Be specific about topics, themes, or concepts the user is interested in."
     }
   },
   "required": ["query"],
@@ -85,8 +85,8 @@ func SearchYouTubeContent(ctx context.Context, args *SearchYouTubeContentParams)
 		return nil, errors.New("query is required")
 	}
 
-	// Always return top 5 most relevant results
-	limit := 5
+	// Always return top 1 most relevant results
+	limit := 1
 
 	// Generate embedding for the query
 	queryEmbedding, err := generateQueryEmbedding(query)
@@ -94,8 +94,20 @@ func SearchYouTubeContent(ctx context.Context, args *SearchYouTubeContentParams)
 		return nil, fmt.Errorf("failed to generate query embedding: %w", err)
 	}
 
+	// Auto-exclude videos already recommended in this conversation to avoid repeats.
+	conversationID, _ := ctx.Value("conversation_id").(string)
+	conversationID = strings.TrimSpace(conversationID)
+	var exclude []string
+	if conversationID != "" {
+		if ids, err := models.ListYoutubeRVTrackingYouTubeIDsByConversationID(conversationID); err == nil {
+			exclude = ids
+		} else {
+			log.Printf("SearchYouTubeContent: failed to load excludes for conversation_id=%s: %v", conversationID, err)
+		}
+	}
+
 	// Search for similar content
-	results, err := models.SearchYouTubeContentByEmbedding(queryEmbedding, limit)
+	results, err := models.SearchYouTubeContentByEmbedding(queryEmbedding, limit, exclude)
 	if err != nil {
 		return nil, fmt.Errorf("failed to search YouTube content: %w", err)
 	}
@@ -134,9 +146,7 @@ func SearchYouTubeContent(ctx context.Context, args *SearchYouTubeContentParams)
 
 	// Persist recommendation records for later progress tracking/reporting.
 	userID, _ := ctx.Value("user_id").(string)
-	conversationID, _ := ctx.Value("conversation_id").(string)
 	userID = strings.TrimSpace(userID)
-	conversationID = strings.TrimSpace(conversationID)
 	if userID != "" && conversationID != "" && len(videoIDs) > 0 {
 		if err := models.BulkInsertYoutubeRVTracking(userID, conversationID, query, videoIDs); err != nil {
 			log.Printf("SearchYouTubeContent: failed to persist youtube_rv_tracking records: %v", err)

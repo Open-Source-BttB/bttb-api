@@ -479,9 +479,10 @@ func UpdateYouTubeContentEmbedding(youtubeID string, embedding []float32) error 
 	return err
 }
 
-// SearchYouTubeContentByEmbedding searches for YouTube content using vector similarity
-// Returns up to limit results ordered by similarity (cosine distance)
-func SearchYouTubeContentByEmbedding(queryEmbedding []float32, limit int) ([]*YouTubeContent, error) {
+// SearchYouTubeContentByEmbedding searches for YouTube content using vector similarity.
+// Returns up to limit results ordered by similarity (cosine distance).
+// excludeYouTubeIDs optionally filters out any rows whose youtube_id matches the provided list.
+func SearchYouTubeContentByEmbedding(queryEmbedding []float32, limit int, excludeYouTubeIDs []string) ([]*YouTubeContent, error) {
 	if len(queryEmbedding) == 0 {
 		return nil, fmt.Errorf("query embedding is required")
 	}
@@ -502,17 +503,21 @@ func SearchYouTubeContentByEmbedding(queryEmbedding []float32, limit int) ([]*Yo
 	}
 	embeddingStr += "]"
 
-	// Use pgvector's cosine distance operator (<->) for similarity search
-	// 1 - cosine_distance gives similarity (higher is more similar)
+	// Use pgvector's cosine distance operator (<->) for similarity search.
 	rows, err := db.DB.Query(`
 		SELECT id, title, prog_id, prog_name, prog_date, speakers, topics, notes,
 		       transcript, description, youtube_id, scripture, respond, prayer, keywords,
 		       created_at, updated_at
 		FROM youtube_content
 		WHERE embedding IS NOT NULL
+			AND (
+				COALESCE(array_length($2::text[], 1), 0) = 0
+				OR youtube_id IS NULL
+				OR NOT (youtube_id = ANY($2::text[]))
+			)
 		ORDER BY embedding <-> $1::vector
-		LIMIT $2
-	`, embeddingStr, limit)
+		LIMIT $3
+	`, embeddingStr, pq.Array(excludeYouTubeIDs), limit)
 	if err != nil {
 		return nil, err
 	}
