@@ -4,6 +4,8 @@ import (
 	"bttb/db"
 	"database/sql"
 	"encoding/json"
+	"errors"
+	"strings"
 	"time"
 )
 
@@ -28,6 +30,10 @@ type User struct {
 // @param user *User
 // @return An error if the user is not saved
 func (u *User) Save() error {
+	if err := u.normalizeAndValidateEmail(); err != nil {
+		return err
+	}
+
 	var metadata interface{}
 	if len(u.AcquisitionMetadata) > 0 {
 		metadata = u.AcquisitionMetadata
@@ -58,14 +64,13 @@ func (u *User) Update() error {
 	query := `
 		UPDATE users 
 		SET 
-			email = $1, 
-			first_name = $2, 
-			last_name = $3, 
-			age = $4,
-			sex = $5,
-			last_login = $6,
-			confirmed_at = COALESCE($7, confirmed_at)
-		WHERE id = $8
+			first_name = $1, 
+			last_name = $2, 
+			age = $3,
+			sex = $4,
+			last_login = $5,
+			confirmed_at = COALESCE($6, confirmed_at)
+		WHERE id = $7
 		RETURNING id
 	`
 	stmt, err := db.DB.Prepare(query)
@@ -73,7 +78,7 @@ func (u *User) Update() error {
 		return err
 	}
 	defer stmt.Close()
-	err = stmt.QueryRow(u.Email, u.FirstName, u.LastName, u.Age, u.Sex, u.LastLogin, u.ConfirmedAt, u.ID).Scan(&u.ID)
+	err = stmt.QueryRow(u.FirstName, u.LastName, u.Age, u.Sex, u.LastLogin, u.ConfirmedAt, u.ID).Scan(&u.ID)
 	if err != nil {
 		return err
 	}
@@ -261,6 +266,14 @@ func setUserAcquisition(user *User, source sql.NullString, metadata []byte) {
 	if len(metadata) > 0 {
 		user.AcquisitionMetadata = json.RawMessage(metadata)
 	}
+}
+
+func (u *User) normalizeAndValidateEmail() error {
+	u.Email = strings.TrimSpace(strings.ToLower(u.Email))
+	if u.Email == "" {
+		return errors.New("email cannot be empty")
+	}
+	return nil
 }
 
 // MarkUserConfirmed sets confirmed_at to NOW() if it is currently NULL.

@@ -15,6 +15,7 @@ import (
 	"bttb/models"
 	"bttb/services"
 	"bttb/tools"
+	"bttb/utils"
 )
 
 type realtimeSessionRequest struct {
@@ -104,7 +105,19 @@ func createRealtimeSession(c *gin.Context) {
 	model := strings.TrimSpace(req.Model)
 	if model == "" {
 		// model = string(realtime.RealtimeSessionCreateRequestModelGPT4oRealtimePreview2024_12_17)
-		model = string(realtime.RealtimeSessionCreateRequestModelGPTRealtime)
+		model = utils.GetEnv("OPENAI_REALTIME_MODEL", "gpt-realtime-1.5")
+	} else {
+		// Guardrail: reject deprecated preview models so we don't get cut off later.
+		lower := strings.ToLower(model)
+		if strings.Contains(lower, "gpt-4o-realtime-preview") ||
+			strings.Contains(lower, "gpt-4o-mini-realtime-preview") ||
+			strings.Contains(lower, "gpt-4o-audio-preview") ||
+			strings.Contains(lower, "gpt-4o-mini-audio-preview") ||
+			strings.Contains(lower, "realtime-preview") ||
+			strings.Contains(lower, "audio-preview") {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "deprecated realtime preview model; use a GA model like 'gpt-realtime-1.5', 'gpt-realtime-mini', 'gpt-audio-1.5', or 'gpt-audio-mini'"})
+			return
+		}
 	}
 
 	// Default voice recommended by docs (marin/cedar). Allow override.

@@ -163,17 +163,42 @@ func updateAuthenticatedUser(c *gin.Context) {
 		return
 	}
 
-	_, err := models.GetUserById(userID)
-	if err != nil {
+	user, err := models.GetUserById(userID)
+	if err == sql.ErrNoRows {
+		c.JSON(http.StatusNotFound, gin.H{"error": "User not found"})
+		return
+	} else if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Server error"})
 		return
 	}
 
-	var updatedUser models.User
-	if err := c.ShouldBindJSON(&updatedUser); err != nil {
+	var req struct {
+		FirstName *string `json:"first_name"`
+		LastName  *string `json:"last_name"`
+		Age       *int    `json:"age"`
+		Sex       *string `json:"sex"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
+
+	// PATCH semantics: only apply fields present in JSON; omit = keep existing.
+	updatedUser := *user
+
+	if req.FirstName != nil {
+		updatedUser.FirstName = *req.FirstName
+	}
+	if req.LastName != nil {
+		updatedUser.LastName = *req.LastName
+	}
+	if req.Age != nil {
+		updatedUser.Age = req.Age
+	}
+	if req.Sex != nil {
+		updatedUser.Sex = req.Sex
+	}
+
 	updatedUser.ID = userID
 	err = updatedUser.Update()
 	if err != nil {
