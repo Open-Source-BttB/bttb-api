@@ -147,7 +147,7 @@ func turnResponse(c *gin.Context) {
 	}
 
 	// Build system prompt/instructions using shared service
-	systemPrompt, err := services.BuildConversationInstructions(userID, conversation)
+	systemPrompt, err := services.BuildConversationInstructions(userID, conversation, models.AgentAudioModeSTT)
 	if err != nil {
 		log.Printf("Error building conversation instructions: %v", err)
 	}

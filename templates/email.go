@@ -30,12 +30,19 @@ type RecommendationLink struct {
 	URL   string
 }
 
+type AgentLink struct {
+	Name string
+	URL  string
+}
+
 // LoginEmailData holds data specific to login emails
 type LoginEmailData struct {
-	Name                string
-	LoginURL            string
-	UnsubscribeURL      string
-	RecommendationLinks []RecommendationLink
+	Name                 string
+	LoginURL             string
+	UnsubscribeURL       string
+	RecommendationLinks  []RecommendationLink
+	MyAgentLinks         []AgentLink
+	InteractedAgentLinks []AgentLink
 	TemplateData
 }
 
@@ -248,6 +255,34 @@ const dailyAuthHTMLTemplate = `<!DOCTYPE html>
                                         </table>
                                     </td>
                                 </tr>
+                                {{if .MyAgentLinks}}
+                                <tr>
+                                    <td style="padding: 0 0 20px 0; text-align: left;">
+                                        <p style="margin: 0 0 10px 0; font-size: 16px; line-height: 24px; color: #000000; font-weight: bold;">
+                                            Your Agents
+                                        </p>
+                                        {{range .MyAgentLinks}}
+                                        <div style="margin: 8px 0 0 0;">
+                                            <a href="{{.URL}}" style="color: {{$.PrimaryColor}}; text-decoration: underline; font-weight: bold;">{{.Name}}</a>
+                                        </div>
+                                        {{end}}
+                                    </td>
+                                </tr>
+                                {{end}}
+                                {{if .InteractedAgentLinks}}
+                                <tr>
+                                    <td style="padding: 0 0 20px 0; text-align: left;">
+                                        <p style="margin: 0 0 10px 0; font-size: 16px; line-height: 24px; color: #000000; font-weight: bold;">
+                                            Agents You Interacted With
+                                        </p>
+                                        {{range .InteractedAgentLinks}}
+                                        <div style="margin: 8px 0 0 0;">
+                                            <a href="{{.URL}}" style="color: {{$.PrimaryColor}}; text-decoration: underline; font-weight: bold;">{{.Name}}</a>
+                                        </div>
+                                        {{end}}
+                                    </td>
+                                </tr>
+                                {{end}}
                                 {{if .RecommendationLinks}}
                                 <tr>
                                     <td style="padding: 0 0 20px 0; text-align: left;">
@@ -295,10 +330,23 @@ const dailyAuthTextTemplate = `{{.DailyGreetingPrefix}} {{.Name}},
 {{.DailyIntro}}
 
 {{.LoginURL}}
+{{if .MyAgentLinks}}
 
+Your Agents:
+{{range .MyAgentLinks}}
+- {{.Name}}: {{.URL}}
+{{end}}
+{{end}}
+{{if .InteractedAgentLinks}}
+
+Agents You Interacted With:
+{{range .InteractedAgentLinks}}
+- {{.Name}}: {{.URL}}
+{{end}}
+{{end}}
 {{if .RecommendationLinks}}
-{{if eq (len .RecommendationLinks) 1}}Click link below to view recommendations:{{else}}Click links below to view recommendations:{{end}}
 
+{{if eq (len .RecommendationLinks) 1}}Click link below to view recommendations:{{else}}Click links below to view recommendations:{{end}}
 {{range .RecommendationLinks}}
 - {{.Label}}: {{.URL}}
 {{end}}

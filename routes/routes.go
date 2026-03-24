@@ -107,8 +107,11 @@ func RegisterRoutes(server *gin.Engine) {
 	authenticated.POST("/audio/transcriptions/stream", streamAudioTranscription)
 	authenticated.POST("/audio/transcriptions", transcribeAudio)
 	authenticated.POST("/audio/tts/stream", streamTTS)
+	authenticated.POST("/audio/tts/preview", previewTTS)
 	authenticated.POST("/audio/realtime/session", createRealtimeSession)
 	authenticated.GET("/audio/transcription/ws", streamSpeechToTextWS) // Chirp 3 WebSocket streaming
+	authenticated.GET("/agent-voices", listAgentVoices)
+	authenticated.GET("/audio/voices/:code/sample", getAgentVoiceSample)
 
 	authenticated.GET("/agents/:id/conversations", listFolderContent)
 	authenticated.GET("/agents/:id", getAgent)
@@ -130,6 +133,13 @@ func RegisterRoutes(server *gin.Engine) {
 
 	// User listing (confirmed only by default; ?include_unconfirmed=true for all)
 	admin.GET("/users", listUsers)
+	admin.GET("/agent-vibes", listAgentVibes)
+	admin.POST("/agent-vibes", createAgentVibe)
+	admin.GET("/agent-vibes/:id", getAgentVibe)
+	admin.PATCH("/agent-vibes/:id", updateAgentVibe)
+	admin.DELETE("/agent-vibes/:id", deleteAgentVibe)
+	admin.GET("/agents/:id/audio-profile", getAgentAudioProfile)
+	admin.PUT("/agents/:id/audio-profile", upsertAgentAudioProfile)
 
 	// Survey administration
 	admin.GET("/surveys", listSurveys)

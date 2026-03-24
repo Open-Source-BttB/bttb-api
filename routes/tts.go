@@ -2,10 +2,14 @@ package routes
 
 import (
 	"context"
+	"database/sql"
 	"io"
+	"log"
 	"net/http"
 	"strings"
 	"time"
+
+	"bttb/models"
 
 	"github.com/gin-gonic/gin"
 	openai "github.com/openai/openai-go/v3"
@@ -14,38 +18,70 @@ import (
 type ttsRequest struct {
 	Text           string   `json:"text"`
 	Voice          string   `json:"voice"`
+	ProviderName   string   `json:"provider_name"`
+	AgentID        string   `json:"agent_id"`
+	ConversationID string   `json:"conversation_id"`
+	VibeText       *string  `json:"vibe_text"`
 	Format         string   `json:"format"`
 	Speed          *float64 `json:"speed"`
-	Accent         string   `json:"accent"`
-	EmotionalRange string   `json:"emotional_range"`
-	Intonation     string   `json:"intonation"`
-	Impressions    string   `json:"impressions"`
-	Tone           string   `json:"tone"`
-	Whispering     *bool    `json:"whispering"`
 }
 
 func streamTTS(c *gin.Context) {
+	runTTS(c, false)
+}
+
+// previewTTS is implemented in agent_audio.go and calls runTTS(c, true).
+
+// runTTS handles POST /audio/tts/stream (preview=false) and POST /audio/tts/preview (preview=true).
+//
+// Stream: **`agent_id` is required** in the JSON body (no conversation-only lookup). Voice and vibe
+// come **only** from the database (agent audio profile). Body fields `voice` and `vibe_text` are ignored.
+// DB voice is resolved with AgentAudioModeSTT (STT slot), not the response/TTS realtime slot.
+//
+// Preview: payload wins when provided — `vibe_text` if the key is present (use trimmed value; may be
+// empty), `voice` if non-empty after trim; otherwise fall back to the same DB resolution as stream.
+func runTTS(c *gin.Context, isPreview bool) {
 	var req ttsRequest
 	if err := c.ShouldBindJSON(&req); err != nil || strings.TrimSpace(req.Text) == "" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request; 'text' is required"})
 		return
 	}
 
-	voice := req.Voice
+	if !isPreview && strings.TrimSpace(req.AgentID) == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request; 'agent_id' is required for /audio/tts/stream"})
+		return
+	}
+
+	providerName := strings.TrimSpace(req.ProviderName)
+	if providerName == "" {
+		providerName = models.DefaultVoiceProvider
+	}
+
+	agentID, ok := resolveTTSAgentID(c, &req)
+	if !ok {
+		return
+	}
+
+	var voice, vibePrompt string
+
+	if !isPreview {
+		voice, vibePrompt = resolveStreamVoiceVibe(agentID, providerName, models.AgentAudioModeSTT)
+	} else {
+		var err error
+		voice, vibePrompt, err = resolvePreviewVoiceVibe(&req, agentID, providerName, models.AgentAudioModeSTT)
+		if err != nil {
+			c.AbortWithError(http.StatusInternalServerError, err)
+			return
+		}
+	}
+
 	if voice == "" {
-		// nova', 'shimmer', 'echo', 'onyx', 'fable', 'alloy', 'ash', 'sage' or 'coral'\
-		// voice = string(openai.AudioSpeechNewParamsVoiceAlloy)
-		// voice = string(openai.AudioSpeechNewParamsVoiceShimmer)
-		// voice = string(openai.AudioSpeechNewParamsVoiceEcho)
-		voice = string(openai.AudioSpeechNewParamsVoiceAsh)
-		// voice = string(openai.AudioSpeechNewParamsVoiceSage)
-		// voice = string(openai.AudioSpeechNewParamsVoiceCoral)
+		voice = models.DefaultVoiceCode
 	}
 
 	format := strings.ToLower(req.Format)
 	if format == "" {
 		format = string(openai.AudioSpeechNewParamsResponseFormatWAV)
-		// format = string(openai.AudioSpeechNewParamsResponseFormatPCM)
 	}
 	contentType := map[string]string{
 		"mp3":  "audio/mpeg",
@@ -59,10 +95,8 @@ func streamTTS(c *gin.Context) {
 		contentType = "application/octet-stream"
 	}
 
-	// Build optional instructions from style fields
-	instructions := buildTTSInstructions(&req)
+	instructions := strings.TrimSpace(vibePrompt)
 
-	// Clamp speed to [0.25, 4.0]
 	var speedOpt = openai.Float(1.0)
 	if req.Speed != nil {
 		s := *req.Speed
@@ -75,17 +109,24 @@ func streamTTS(c *gin.Context) {
 		speedOpt = openai.Float(s)
 	}
 
+	model := string(openai.SpeechModelTTS1)
+	instrPreview := instructions
+	if len(instrPreview) > 400 {
+		instrPreview = instrPreview[:400] + "…"
+	}
+	log.Printf("[TTS] about to call OpenAI Speech: preview=%v model=%s voice=%s format=%s agent_id=%q conversation_id=%q input_len=%d instructions_len=%d instructions_preview=%q",
+		isPreview, model, voice, format, agentID, strings.TrimSpace(req.ConversationID), len(req.Text), len(instructions), instrPreview)
+
 	client := openai.NewClient()
 	params := openai.AudioSpeechNewParams{
-		Input: req.Text,
-		// Model:          openai.SpeechModelGPT4oMiniTTS,
+		Input:          req.Text,
 		Model:          openai.SpeechModelTTS1,
 		Voice:          openai.AudioSpeechNewParamsVoice(voice),
 		ResponseFormat: openai.AudioSpeechNewParamsResponseFormat(format),
 		StreamFormat:   openai.AudioSpeechNewParamsStreamFormatAudio,
 		Speed:          speedOpt,
 	}
-	if strings.TrimSpace(instructions) != "" {
+	if instructions != "" {
 		params.Instructions = openai.String(instructions)
 	}
 
@@ -105,7 +146,6 @@ func streamTTS(c *gin.Context) {
 		return
 	}
 
-	// Streaming response headers
 	c.Header("Content-Type", contentType)
 	c.Header("Cache-Control", "no-cache")
 	c.Header("Connection", "keep-alive")
@@ -130,25 +170,97 @@ func streamTTS(c *gin.Context) {
 	}
 }
 
-func buildTTSInstructions(req *ttsRequest) string {
-	parts := []string{}
-	if strings.TrimSpace(req.Accent) != "" {
-		parts = append(parts, "Accent: "+req.Accent)
+// resolveTTSAgentID returns the agent UUID from agent_id or, if empty, from conversation_id.
+// On HTTP error it writes the response and returns ("", false). Caller should abort.
+func resolveTTSAgentID(c *gin.Context, req *ttsRequest) (agentID string, ok bool) {
+	agentID = strings.TrimSpace(req.AgentID)
+	if agentID != "" {
+		return agentID, true
 	}
-	if strings.TrimSpace(req.EmotionalRange) != "" {
-		parts = append(parts, "Emotional range: "+req.EmotionalRange)
+	if strings.TrimSpace(req.ConversationID) == "" {
+		return "", true
 	}
-	if strings.TrimSpace(req.Intonation) != "" {
-		parts = append(parts, "Intonation: "+req.Intonation)
+	userIDValue, exists := c.Get("user_id")
+	if !exists {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "User ID not found in context"})
+		return "", false
 	}
-	if strings.TrimSpace(req.Impressions) != "" {
-		parts = append(parts, "Impressions: "+req.Impressions)
+	userID, uok := userIDValue.(string)
+	if !uok {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "User ID is not a string"})
+		return "", false
 	}
-	if strings.TrimSpace(req.Tone) != "" {
-		parts = append(parts, "Tone: "+req.Tone)
+	conversation, err := models.GetChatConversationByID(strings.TrimSpace(req.ConversationID))
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Conversation not found"})
+		return "", false
 	}
-	if req.Whispering != nil && *req.Whispering {
-		parts = append(parts, "Whispering: enabled")
+	if conversation.UserID != userID {
+		c.JSON(http.StatusForbidden, gin.H{"error": "You are not authorized to access this conversation"})
+		return "", false
 	}
-	return strings.Join(parts, "; ")
+	return strings.TrimSpace(conversation.AgentID), true
+}
+
+// resolveStreamVoiceVibe uses only the database (agent audio profile). Ignores request body voice/vibe.
+func resolveStreamVoiceVibe(agentID, providerName string, mode models.AgentAudioMode) (voice string, vibe string) {
+	log.Printf("[TTS] resolveStreamVoiceVibe: agentID=%s providerName=%s mode=%s", agentID, providerName, mode)
+	if agentID == "" {
+		return "", ""
+	}
+	resolved, err := models.ResolveAgentAudioSettings(agentID, providerName, mode)
+	if err != nil || resolved == nil {
+		return "", ""
+	}
+	voice = resolved.ResolvedVoiceCode
+	if resolved.VibePrompt != nil {
+		vibe = *resolved.VibePrompt
+	}
+	return voice, vibe
+}
+
+// resolvePreviewVoiceVibe: payload first — vibe_text key present uses trimmed value (may be empty);
+// voice non-empty uses catalog voice; else DB defaults.
+func resolvePreviewVoiceVibe(req *ttsRequest, agentID, providerName string, mode models.AgentAudioMode) (voice string, vibe string, err error) {
+	var resolved *models.ResolvedAgentAudioSettings
+	if agentID != "" {
+		if r, e := models.ResolveAgentAudioSettings(agentID, providerName, mode); e == nil && r != nil {
+			resolved = r
+		}
+	}
+
+	if req.VibeText != nil {
+		vibe = strings.TrimSpace(*req.VibeText)
+	} else if resolved != nil && resolved.VibePrompt != nil {
+		vibe = *resolved.VibePrompt
+	}
+
+	if strings.TrimSpace(req.Voice) != "" {
+		voice, err = normalizeVoiceCodeOrFallback(providerName, req.Voice)
+		return voice, vibe, err
+	}
+	if resolved != nil {
+		voice = resolved.ResolvedVoiceCode
+	}
+	return voice, vibe, nil
+}
+
+func normalizeVoiceCodeOrFallback(providerName, code string) (string, error) {
+	log.Printf("[TTS] normalizeVoiceCodeOrFallback: providerName=%s code=%s", providerName, code)
+	code = strings.TrimSpace(code)
+	if code == "" {
+		return "", nil
+	}
+	if _, err := models.GetAgentVoiceByProviderAndCode(providerName, code); err == sql.ErrNoRows {
+		log.Printf("[TTS] normalizeVoiceCodeOrFallback: code=%s not found", code)
+		if fallback, ferr := models.GetFallbackAgentVoice(providerName); ferr == nil {
+			log.Printf("[TTS] normalizeVoiceCodeOrFallback: fallback=%s", fallback.Code)
+			return fallback.Code, nil
+		}
+		return models.DefaultVoiceCode, nil
+	} else if err != nil {
+		return "", err
+	}
+	log.Printf("[TTS] normalizeVoiceCodeOrFallback: code=%s", code)
+	return code, nil
 }

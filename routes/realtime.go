@@ -2,6 +2,7 @@ package routes
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"log"
 	"net/http"
@@ -21,6 +22,8 @@ import (
 type realtimeSessionRequest struct {
 	Model        string   `json:"model"`
 	Voice        string   `json:"voice"`
+	ProviderName string   `json:"provider_name"`
+	AgentID      string   `json:"agent_id"`
 	Instructions string   `json:"instructions"`
 	InputFormat  string   `json:"input_format"`  // pcm, pcma, pcmu
 	OutputFormat string   `json:"output_format"` // pcm, pcma, pcmu
@@ -72,6 +75,7 @@ func createRealtimeSession(c *gin.Context) {
 	log.Println("REALTIME: req", req.ConversationID)
 	// Optionally build instructions based on conversation context if provided
 	var builtInstructions string
+	agentID := strings.TrimSpace(req.AgentID)
 	if strings.TrimSpace(req.ConversationID) != "" {
 		userIDValue, exists := c.Get("user_id")
 		if !exists {
@@ -94,11 +98,14 @@ func createRealtimeSession(c *gin.Context) {
 			return
 		}
 
-		instr, err := services.BuildConversationInstructions(userID, conversation)
+		instr, err := services.BuildConversationInstructions(userID, conversation, models.AgentAudioModeResponse)
 		if err != nil {
 			log.Printf("Error building conversation instructions: %v", err)
 		}
 		builtInstructions = instr
+		if strings.TrimSpace(agentID) == "" {
+			agentID = strings.TrimSpace(conversation.AgentID)
+		}
 		log.Println("REALTIME: builtInstructions", builtInstructions)
 	}
 
@@ -120,11 +127,23 @@ func createRealtimeSession(c *gin.Context) {
 		}
 	}
 
-	// Default voice recommended by docs (marin/cedar). Allow override.
-	voice := strings.TrimSpace(req.Voice)
-	if voice == "" {
-		// voice = string(realtime.RealtimeAudioConfigOutputVoiceCedar)
-		voice = string(realtime.RealtimeAudioConfigOutputVoiceAsh)
+	providerName := strings.TrimSpace(req.ProviderName)
+	if providerName == "" {
+		providerName = models.DefaultVoiceProvider
+	}
+
+	// Resolved agent audio (response voice slot) for output voice only; vibe lives in builtInstructions from BuildConversationInstructions.
+	var audioResolved *models.ResolvedAgentAudioSettings
+	if agentID != "" {
+		if r, err := models.ResolveAgentAudioSettings(agentID, providerName, models.AgentAudioModeResponse); err == nil && r != nil {
+			audioResolved = r
+		}
+	}
+
+	voice, err := realtimeOutputVoiceCode(providerName, req.Voice, audioResolved)
+	if err != nil {
+		c.AbortWithError(http.StatusInternalServerError, err)
+		return
 	}
 
 	// Map audio formats (default to audio/pcm 24000 for both IO)
@@ -204,13 +223,15 @@ func createRealtimeSession(c *gin.Context) {
 		},
 		OutputModalities: []string{"audio"},
 	}
-	// Merge built instructions with any additional user-provided instructions
-	if strings.TrimSpace(builtInstructions) != "" && strings.TrimSpace(req.Instructions) != "" {
-		sess.Instructions = openai.String(builtInstructions + "\n\n" + req.Instructions)
-	} else if strings.TrimSpace(builtInstructions) != "" {
-		sess.Instructions = openai.String(builtInstructions)
-	} else if strings.TrimSpace(req.Instructions) != "" {
-		sess.Instructions = openai.String(req.Instructions)
+	var instrParts []string
+	if s := strings.TrimSpace(builtInstructions); s != "" {
+		instrParts = append(instrParts, s)
+	}
+	if s := strings.TrimSpace(req.Instructions); s != "" {
+		instrParts = append(instrParts, s)
+	}
+	if len(instrParts) > 0 {
+		sess.Instructions = openai.String(strings.Join(instrParts, "\n\n"))
 	}
 	if req.Speed != nil {
 		s := *req.Speed
@@ -264,166 +285,23 @@ func createRealtimeSession(c *gin.Context) {
 	c.JSON(http.StatusOK, res)
 }
 
-// func createRealtimeSession1(c *gin.Context) {
-// 	var req realtimeSessionRequest
-// 	if err := c.ShouldBindJSON(&req); err != nil {
-// 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request body"})
-// 		return
-// 	}
-
-// 	// Optionally build instructions based on conversation context and merge with req.Instructions
-// 	var builtInstructions string
-// 	// if strings.TrimSpace(req.ConversationID) != "" {
-// 	// 	userIDValue, exists := c.Get("user_id")
-// 	// 	if !exists {
-// 	// 		c.JSON(http.StatusUnauthorized, gin.H{"error": "User ID not found in context"})
-// 	// 		return
-// 	// 	}
-// 	// 	userID, ok := userIDValue.(string)
-// 	// 	if !ok {
-// 	// 		c.JSON(http.StatusUnauthorized, gin.H{"error": "User ID is not a string"})
-// 	// 		return
-// 	// 	}
-// 	// 	if conv, err := models.GetChatConversationByID(req.ConversationID); err == nil && conv != nil && conv.UserID == userID {
-// 	// 		if instr, err := services.BuildConversationInstructions(userID, conv); err == nil {
-// 	// 			builtInstructions = instr
-// 	// 		} else {
-// 	// 			log.Printf("Error building conversation instructions: %v", err)
-// 	// 		}
-// 	// 	} else if err != nil {
-// 	// 		c.JSON(http.StatusNotFound, gin.H{"error": "Conversation not found"})
-// 	// 		return
-// 	// 	} else {
-// 	// 		c.JSON(http.StatusForbidden, gin.H{"error": "You are not authorized to access this conversation"})
-// 	// 		return
-// 	// 	}
-// 	// }
-// 	mergedInstructions := strings.TrimSpace(builtInstructions)
-// 	if s := strings.TrimSpace(req.Instructions); s != "" {
-// 		if mergedInstructions != "" {
-// 			mergedInstructions = mergedInstructions + "\n\n" + s
-// 		} else {
-// 			mergedInstructions = s
-// 		}
-// 	}
-
-// 	vadType := "semantic_vad"
-// 	if strings.ToLower(strings.TrimSpace(req.VADMode)) == "server_vad" {
-// 		vadType = "server_vad"
-// 	}
-
-// 	// Map input/output formats when provided (defaults handled by API: pcm16)
-// 	mapFormat := func(f string) string {
-// 		switch strings.ToLower(strings.TrimSpace(f)) {
-// 		case "pcmu":
-// 			return "g711_ulaw"
-// 		case "pcma":
-// 			return "g711_alaw"
-// 		case "pcm":
-// 			fallthrough
-// 		default:
-// 			return "pcm16"
-// 		}
-// 	}
-
-// 	// Optional speed clamp 0.25 - 1.5
-// 	var speedVal *float64
-// 	if req.Speed != nil {
-// 		s := *req.Speed
-// 		if s < 0.25 {
-// 			s = 0.25
-// 		}
-// 		if s > 1.5 {
-// 			s = 1.5
-// 		}
-// 		speedVal = &s
-// 	}
-
-// 	// Get OpenAI API key from environment
-// 	apiKey := utils.GetEnv("OPENAI_API_KEY", "")
-// 	if apiKey == "" {
-// 		c.JSON(http.StatusInternalServerError, gin.H{"error": "OpenAI API key not configured"})
-// 		return
-// 	}
-// 	apiURL := "https://api.openai.com/v1/realtime/sessions"
-
-// 	// Build model/voice from request with sensible defaults
-// 	model := strings.TrimSpace(req.Model)
-// 	if model == "" {
-// 		// model = string(realtime.RealtimeSessionCreateRequestModelGPT4oRealtimePreview2024_12_17)
-// 		model = string(realtime.RealtimeSessionCreateRequestModelGPTRealtime)
-// 	}
-// 	voice := strings.TrimSpace(req.Voice)
-// 	if voice == "" {
-// 		voice = string(realtime.RealtimeAudioConfigOutputVoiceAlloy)
-// 	}
-
-// 	payload := map[string]interface{}{
-// 		"model": model,
-// 		"voice": voice,
-// 		"turn_detection": map[string]interface{}{
-// 			"type":               vadType,
-// 			"create_response":    false,
-// 			"interrupt_response": false,
-// 		},
-// 		"input_audio_transcription": map[string]interface{}{
-// 			"model": "whisper-1",
-// 		},
-// 	}
-// 	if mergedInstructions != "" {
-// 		payload["instructions"] = mergedInstructions
-// 	}
-// 	if f := strings.TrimSpace(req.InputFormat); f != "" {
-// 		payload["input_audio_format"] = mapFormat(f)
-// 	}
-// 	if f := strings.TrimSpace(req.OutputFormat); f != "" {
-// 		payload["output_audio_format"] = mapFormat(f)
-// 	}
-// 	if speedVal != nil {
-// 		payload["speed"] = *speedVal
-// 	}
-
-// 	jsonData, err := json.Marshal(payload)
-// 	if err != nil {
-// 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to marshal payload"})
-// 		return
-// 	}
-
-// 	httpReq, err := http.NewRequest("POST", apiURL, strings.NewReader(string(jsonData)))
-// 	if err != nil {
-// 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create request"})
-// 		return
-// 	}
-
-// 	httpReq.Header.Set("Authorization", "Bearer "+apiKey)
-// 	httpReq.Header.Set("Content-Type", "application/json")
-
-// 	client := &http.Client{Timeout: 15 * time.Second}
-// 	resp, err := client.Do(httpReq)
-// 	if err != nil {
-// 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to call OpenAI"})
-// 		return
-// 	}
-// 	defer resp.Body.Close()
-
-// 	body, err := io.ReadAll(resp.Body)
-// 	if err != nil {
-// 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to read response body"})
-// 		return
-// 	}
-
-// 	if resp.StatusCode != http.StatusOK {
-// 		log.Println("OpenAI error:", string(body))
-// 		c.JSON(http.StatusInternalServerError, gin.H{"error": string(body)})
-// 		return
-// 	}
-
-// 	var respObj map[string]interface{}
-// 	if err := json.Unmarshal(body, &respObj); err != nil {
-// 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to parse response JSON"})
-// 		return
-// 	}
-
-// 	c.JSON(http.StatusOK, respObj)
-
-// }
+// realtimeOutputVoiceCode picks the Realtime output voice: explicit request body wins, then
+// resolved agent profile (response voice slot), then default.
+func realtimeOutputVoiceCode(providerName, requestedVoice string, resolved *models.ResolvedAgentAudioSettings) (string, error) {
+	code := strings.TrimSpace(requestedVoice)
+	if code != "" {
+		if _, err := models.GetAgentVoiceByProviderAndCode(providerName, code); err == sql.ErrNoRows {
+			if fallback, ferr := models.GetFallbackAgentVoice(providerName); ferr == nil {
+				return fallback.Code, nil
+			}
+			return models.DefaultVoiceCode, nil
+		} else if err != nil {
+			return "", err
+		}
+		return code, nil
+	}
+	if resolved != nil && strings.TrimSpace(resolved.ResolvedVoiceCode) != "" {
+		return resolved.ResolvedVoiceCode, nil
+	}
+	return models.DefaultVoiceCode, nil
+}

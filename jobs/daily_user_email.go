@@ -40,6 +40,8 @@ var (
 	getDailyAuthEmailTemplateFn              = templates.GetDailyAuthEmailTemplate
 	getNewUserEmailTemplateFn                = surveymonkey.GetNewUserEmailTemplate
 	sendEmailJobWithTemplateFn               = SendEmailJobWithTemplate
+	listAgentsFilteredFn                     = models.ListAgentsFiltered
+	getAgentInteractionsForUserFn            = models.GetAgentInteractionsForUser
 )
 
 // Execute runs the daily email job: confirmed users first (daily reminder), then new candidates (new-user email until they confirm).
@@ -148,6 +150,8 @@ func sendDailyEmailForConfirmedUser(appUrlApi string, user models.User, batchSur
 	userEmail := strings.ToLower(strings.TrimSpace(user.Email))
 	details := batchSurveyDetails[userEmail]
 
+	myAgents, interactedAgents := fetchUserAgents(user.ID)
+
 	hash, err := generateHashFn(32)
 	if err != nil {
 		log.Printf("Failed to generate hash for user %s: %v", user.Email, err)
@@ -189,11 +193,17 @@ func sendDailyEmailForConfirmedUser(appUrlApi string, user models.User, batchSur
 	for _, link := range recommendationLinks {
 		templateLinks = append(templateLinks, templates.RecommendationLink{Label: link.Label, URL: link.URL})
 	}
+
+	myAgentLinks := buildAgentTemplateLinks(emailHash.Hash, appUrlApi, myAgents)
+	interactedAgentLinks := buildInteractedAgentTemplateLinks(emailHash.Hash, appUrlApi, interactedAgents)
+
 	emailData := templates.LoginEmailData{
-		Name:                user.FirstName,
-		LoginURL:            magicLink,
-		UnsubscribeURL:      unsubscribeLink,
-		RecommendationLinks: templateLinks,
+		Name:                 user.FirstName,
+		LoginURL:             magicLink,
+		UnsubscribeURL:       unsubscribeLink,
+		RecommendationLinks:  templateLinks,
+		MyAgentLinks:         myAgentLinks,
+		InteractedAgentLinks: interactedAgentLinks,
 	}
 	htmlContent, textContent, err := getDailyAuthEmailTemplateFn(emailData)
 	if err != nil {
@@ -204,7 +214,6 @@ func sendDailyEmailForConfirmedUser(appUrlApi string, user models.User, batchSur
 	profile := utils.CurrentSiteProfile()
 	subject := profile.DailyEmailSubject
 	if subject == "" {
-		// Use a default subject if all else fails
 		subject = "Daily Reminder - Please check your account"
 	}
 	sendEmailJobWithTemplateFn(user.Email, subject, textContent, htmlContent)
@@ -438,6 +447,58 @@ func sendSurveyMonkeyNewUserEmails(appUrlApi string, candidates []string, candid
 		sentCount++
 	}
 	return sentCount
+}
+
+func fetchUserAgents(userID string) (myAgents []models.Agent, interacted []models.AgentInteraction) {
+	own, err := listAgentsFilteredFn(userID, false, false, true, false, 50)
+	if err != nil {
+		log.Printf("Failed to fetch own agents for user %s: %v", userID, err)
+		own = nil
+	}
+
+	ownIDs := make([]string, 0, len(own))
+	for _, a := range own {
+		ownIDs = append(ownIDs, a.ID)
+	}
+
+	ia, err := getAgentInteractionsForUserFn(userID, ownIDs)
+	if err != nil {
+		log.Printf("Failed to fetch agent interactions for user %s: %v", userID, err)
+		ia = nil
+	}
+	return own, ia
+}
+
+func buildAgentRedirectPath(agentID string) string {
+	id := strings.TrimSpace(agentID)
+	if id == "" {
+		return "/agents"
+	}
+	return "/agents/" + url.PathEscape(id)
+}
+
+func buildAgentTemplateLinks(hash string, appUrlApi string, agents []models.Agent) []templates.AgentLink {
+	links := make([]templates.AgentLink, 0, len(agents))
+	for _, a := range agents {
+		redirectPath := buildAgentRedirectPath(a.ID)
+		links = append(links, templates.AgentLink{
+			Name: a.Name,
+			URL:  generateMagicLinkWithRedirectFn(hash, appUrlApi, redirectPath),
+		})
+	}
+	return links
+}
+
+func buildInteractedAgentTemplateLinks(hash string, appUrlApi string, interactions []models.AgentInteraction) []templates.AgentLink {
+	links := make([]templates.AgentLink, 0, len(interactions))
+	for _, ia := range interactions {
+		redirectPath := buildAgentRedirectPath(ia.Agent.ID)
+		links = append(links, templates.AgentLink{
+			Name: ia.Agent.Name,
+			URL:  generateMagicLinkWithRedirectFn(hash, appUrlApi, redirectPath),
+		})
+	}
+	return links
 }
 
 func buildSurveyMonkeyAcquisitionMetadata(surveyID string, responseID string, surveyName string, agentID string, capturedAt string) json.RawMessage {

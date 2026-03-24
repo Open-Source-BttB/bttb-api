@@ -37,6 +37,8 @@ func restoreDailyUserEmailDeps() func() {
 	prevGetDailyTemplateFn := getDailyAuthEmailTemplateFn
 	prevGetNewUserTemplateFn := getNewUserEmailTemplateFn
 	prevSendEmailFn := sendEmailJobWithTemplateFn
+	prevListAgentsFilteredFn := listAgentsFilteredFn
+	prevGetAgentInteractionsForUserFn := getAgentInteractionsForUserFn
 
 	return func() {
 		listUsersBatchFn = prevListUsersBatchFn
@@ -55,6 +57,8 @@ func restoreDailyUserEmailDeps() func() {
 		getDailyAuthEmailTemplateFn = prevGetDailyTemplateFn
 		getNewUserEmailTemplateFn = prevGetNewUserTemplateFn
 		sendEmailJobWithTemplateFn = prevSendEmailFn
+		listAgentsFilteredFn = prevListAgentsFilteredFn
+		getAgentInteractionsForUserFn = prevGetAgentInteractionsForUserFn
 	}
 }
 
@@ -157,10 +161,17 @@ func TestDailyUserEmailJob_SurveyMonkeyAndDailyFlows(t *testing.T) {
 		return "unsubscribe-link"
 	}
 	getDailyAuthEmailTemplateFn = func(data templates.LoginEmailData) (string, string, error) {
-		if len(data.RecommendationLinks) > 0 {
-			return "daily-html-with-sm", "daily-with-sm", nil
+		suffix := ""
+		if len(data.MyAgentLinks) > 0 {
+			suffix += "-my-agents"
 		}
-		return "daily-html-no-sm", "daily-no-sm", nil
+		if len(data.InteractedAgentLinks) > 0 {
+			suffix += "-interacted"
+		}
+		if len(data.RecommendationLinks) > 0 {
+			return "daily-html-with-sm" + suffix, "daily-with-sm" + suffix, nil
+		}
+		return "daily-html-no-sm" + suffix, "daily-no-sm" + suffix, nil
 	}
 	getNewUserEmailTemplateFn = func(data surveymonkey.NewUserEmailData) (string, string, error) {
 		return "new-user-html", "new-user-template", nil
@@ -172,6 +183,22 @@ func TestDailyUserEmailJob_SurveyMonkeyAndDailyFlows(t *testing.T) {
 			text:    textContent,
 			html:    htmlContent,
 		})
+	}
+	listAgentsFilteredFn = func(userID string, includeStock, includeMarketplace, includeMine, includeUnassigned bool, limit int) ([]models.Agent, error) {
+		if userID == "u-sm" {
+			return []models.Agent{{ID: "my-agent-1", Name: "My Agent", CreatorID: strPtr("u-sm")}}, nil
+		}
+		return []models.Agent{}, nil
+	}
+	getAgentInteractionsForUserFn = func(userID string, excludeIDs []string) ([]models.AgentInteraction, error) {
+		if userID == "u-regular" {
+			now := time.Now()
+			return []models.AgentInteraction{{
+				Agent:        models.Agent{ID: "interacted-agent-1", Name: "Chatted Agent"},
+				InteractedAt: &now,
+			}}, nil
+		}
+		return []models.AgentInteraction{}, nil
 	}
 
 	job := DailyUserEmailJob{}
@@ -191,9 +218,9 @@ func TestDailyUserEmailJob_SurveyMonkeyAndDailyFlows(t *testing.T) {
 		switch {
 		case email.to == newCandidateEmail && email.subject == "Survey Results Analysis" && email.text == "new-user-template":
 			newUserEmailSends++
-		case email.to == "sm-user@example.com" && strings.Contains(email.subject, "Daily Reminder") && email.text == "daily-with-sm":
+		case email.to == "sm-user@example.com" && strings.Contains(email.subject, "Daily Reminder") && email.text == "daily-with-sm-my-agents":
 			smDailySends++
-		case email.to == "regular-user@example.com" && strings.Contains(email.subject, "Daily Reminder") && email.text == "daily-no-sm":
+		case email.to == "regular-user@example.com" && strings.Contains(email.subject, "Daily Reminder") && email.text == "daily-no-sm-interacted":
 			regularDailySends++
 		}
 	}
@@ -210,12 +237,14 @@ func TestDailyUserEmailJob_SurveyMonkeyAndDailyFlows(t *testing.T) {
 	if newUserEmailSends != 1 {
 		t.Fatalf("expected no resend for new candidate on second run")
 	}
-	// (4) Existing user with SurveyMonkey context gets daily email with SurveyMonkey section.
+	// (4) Existing user with SurveyMonkey context gets daily email with SurveyMonkey section + own agent links.
 	if smDailySends != 2 {
-		t.Fatalf("expected SurveyMonkey-context daily emails on both runs, got %d", smDailySends)
+		t.Fatalf("expected SurveyMonkey-context daily emails (with my-agents) on both runs, got %d", smDailySends)
 	}
-	// (5) Existing user without SurveyMonkey context gets regular daily email (no SurveyMonkey section).
+	// (5) Existing user without SurveyMonkey context gets regular daily email with interacted agent links.
 	if regularDailySends != 2 {
-		t.Fatalf("expected regular daily emails on both runs, got %d", regularDailySends)
+		t.Fatalf("expected regular daily emails (with interacted) on both runs, got %d", regularDailySends)
 	}
 }
+
+func strPtr(s string) *string { return &s }

@@ -1,29 +1,51 @@
-### Streaming Text-to-Speech (requires Authorization header)
+### Streaming TTS — agent_id is REQUIRED in body (voice/vibe from DB only; body voice ignored)
 POST {{host}}/audio/tts/stream
 Content-Type: application/json
 
 {
-  "text": "Hello! This is a streaming text to speech demo.",
-  "voice": "alloy",
+  "text": "Hello! Streaming TTS uses the agent profile from the database.",
+  "agent_id": "REPLACE_WITH_AGENT_ID",
   "format": "wav",
-  "speed": 1.0,
-  "accent": "General American",
-  "emotional_range": "warm and friendly",
-  "intonation": "natural with slight emphasis on key words",
-  "impressions": "confident and helpful",
-  "tone": "conversational",
-  "whispering": false
+  "speed": 1.0
+}
+
+### Preview TTS — may use conversation_id without agent_id (not allowed on /stream)
+POST {{host}}/audio/tts/preview
+Content-Type: application/json
+
+{
+  "text": "Preview with conversation-scoped agent resolution.",
+  "conversation_id": "REPLACE_WITH_CHAT_CONVERSATION_UUID",
+  "format": "wav"
 }
 
 # Example curl to save the streamed audio to a file:
 # curl -s -H "Authorization: Bearer $TOKEN" \
 #   -H "Content-Type: application/json" \
-#   -d '{
-#         "text":"Hello! This is a streaming text to speech demo.",
-#         "voice":"alloy",
-#         "format":"wav",
-#         "speed":1.0
-#       }' \
+#   -d '{"text":"Hello","agent_id":"<uuid>","format":"wav"}' \
 #   {{host}}/audio/tts/stream --output out.wav
 
 
+### Voice sample by catalog code (if sample path exists)
+GET {{host}}/audio/voices/ash/sample?provider_name=openai
+
+### Preview TTS — saved agent voice + vibe from DB (omit vibe_text key)
+POST {{host}}/audio/tts/preview
+Content-Type: application/json
+
+{
+  "text": "Hello, preview using saved profile.",
+  "agent_id": "REPLACE_WITH_AGENT_ID",
+  "format": "wav"
+}
+
+### Preview TTS — draft vibe (vibe_text key present = use trimmed text; omit key for DB vibe)
+POST {{host}}/audio/tts/preview
+Content-Type: application/json
+
+{
+  "text": "Testing unsaved vibe copy from the editor.",
+  "agent_id": "REPLACE_WITH_AGENT_ID",
+  "vibe_text": "Speak slowly and warmly, as if comforting a friend.",
+  "format": "wav"
+}

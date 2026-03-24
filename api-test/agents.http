@@ -30,3 +30,15 @@ Content-Type: application/json
 DELETE {{host}}/agents/{{createAgent.response.body.id}}
 
 
+### Upsert agent audio profile (voice + vibe)
+PUT {{host}}/agents/{{createAgent.response.body.id}}/audio-profile
+Content-Type: application/json
+
+{
+  "provider_name": "openai",
+  "voice": "ash",
+  "vibe_text": "Tone: warm and clear. Identity: helpful guide."
+}
+
+### Get agent audio profile (includes resolved defaults)
+GET {{host}}/agents/{{createAgent.response.body.id}}/audio-profile

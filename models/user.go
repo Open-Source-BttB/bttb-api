@@ -69,16 +69,17 @@ func (u *User) Update() error {
 			age = $3,
 			sex = $4,
 			last_login = $5,
-			confirmed_at = COALESCE($6, confirmed_at)
+			confirmed_at = COALESCE($6, confirmed_at),
+			updated_at = NOW()
 		WHERE id = $7
-		RETURNING id
+		RETURNING id, updated_at
 	`
 	stmt, err := db.DB.Prepare(query)
 	if err != nil {
 		return err
 	}
 	defer stmt.Close()
-	err = stmt.QueryRow(u.FirstName, u.LastName, u.Age, u.Sex, u.LastLogin, u.ConfirmedAt, u.ID).Scan(&u.ID)
+	err = stmt.QueryRow(u.FirstName, u.LastName, u.Age, u.Sex, u.LastLogin, u.ConfirmedAt, u.ID).Scan(&u.ID, &u.UpdatedAt)
 	if err != nil {
 		return err
 	}

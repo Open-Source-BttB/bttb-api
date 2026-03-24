@@ -1,0 +1,26 @@
+### List vibes
+GET {{host}}/agent-vibes
+
+### Create vibe
+# @name createVibe
+POST {{host}}/agent-vibes
+Content-Type: application/json
+
+{
+  "name": "Robot",
+  "prompt": "Identity: A robot. Affect: Monotone and neutral. Tone: Efficient and direct. Emotion: Impersonal. Pauses: Brief and purposeful. Pronunciation: Clear and precise."
+}
+
+### Get created vibe
+GET {{host}}/agent-vibes/{{createVibe.response.body.id}}
+
+### Update created vibe
+PATCH {{host}}/agent-vibes/{{createVibe.response.body.id}}
+Content-Type: application/json
+
+{
+  "prompt": "Identity: A robot. Tone: Direct and formal, with slight warmth."
+}
+
+### Delete created vibe
+DELETE {{host}}/agent-vibes/{{createVibe.response.body.id}}

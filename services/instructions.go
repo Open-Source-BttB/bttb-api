@@ -15,8 +15,9 @@ import (
 
 // BuildConversationInstructions constructs system instructions for a model based on
 // agent personality, compiled knowledge, recent user memories, and conversation metadata.
-// The logic mirrors what is used in routes/chat.go so it can be reused across routes.
-func BuildConversationInstructions(userID string, conversation *models.ChatConversation) (string, error) {
+// audioMode selects which agent audio profile slot is used when resolving vibe/voice context
+// (e.g. routes/chat.go and routes/realtime.go pass models.AgentAudioModeResponse).
+func BuildConversationInstructions(userID string, conversation *models.ChatConversation, audioMode models.AgentAudioMode) (string, error) {
 	// Base personality from agent if present, otherwise default
 	basePersonality := templates.GeneralSystemPrompt
 	if ag, err := models.GetAgentByID(conversation.AgentID); err == nil && ag != nil {
@@ -25,6 +26,13 @@ func BuildConversationInstructions(userID string, conversation *models.ChatConve
 		}
 	}
 	systemPrompt := templates.CombineRules(basePersonality, templates.FormattingRules)
+
+	// Agent audio profile vibe (spoken style / tone) — same vibe_text as TTS; shapes assistant voice in chat.
+	if resolved, err := models.ResolveAgentAudioSettings(conversation.AgentID, models.DefaultVoiceProvider, audioMode); err == nil && resolved != nil && resolved.VibePrompt != nil {
+		if v := strings.TrimSpace(*resolved.VibePrompt); v != "" {
+			systemPrompt = systemPrompt + "\n\n##Voice and tone\n" + v
+		}
+	}
 
 	// Build user information (name, age, sex)
 	userInfoLines := []string{}
