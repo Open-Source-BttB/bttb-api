@@ -16,6 +16,7 @@ type ChatMessage struct {
 	ConversationID string             `json:"conversation_id"`
 	Role           string             `json:"role"`
 	Content        string             `json:"content"`
+	Reasoning      *string            `json:"reasoning,omitempty"`
 	Summarized     bool               `json:"summarized"`
 	SummarizedAt   *time.Time         `json:"summarized_at,omitempty"`
 	Images         []*core.Image      `json:"images,omitempty"`
@@ -92,6 +93,21 @@ func (m *ChatMessage) SaveTx(tx *sql.Tx) error {
 	m.CreatedAt = createdAt
 	m.UpdatedAt = updatedAt
 	return nil
+}
+
+// GetLatestAssistantChatMessageID returns the highest id among assistant messages in a conversation.
+func GetLatestAssistantChatMessageID(conversationID string) (int64, error) {
+	row := db.DB.QueryRow(`
+		SELECT id FROM chat_messages
+		WHERE conversation_id = $1 AND role = $2
+		ORDER BY id DESC
+		LIMIT 1
+	`, conversationID, "assistant")
+	var id int64
+	if err := row.Scan(&id); err != nil {
+		return 0, err
+	}
+	return id, nil
 }
 
 func GetChatMessageByID(id int64) (*ChatMessage, error) {
@@ -218,6 +234,36 @@ func ListChatMessagesByConversation(conversationID string, limit int, offset int
 		list = append(list, m)
 	}
 	return list, nil
+}
+
+// AttachReasoningForUser populates ChatMessage.Reasoning for any messages that have stored reasoning for this user.
+func AttachReasoningForUser(userID string, msgs []ChatMessage) ([]ChatMessage, error) {
+	if userID == "" || len(msgs) == 0 {
+		return msgs, nil
+	}
+	ids := make([]int64, 0, len(msgs))
+	for _, m := range msgs {
+		if m.ID != 0 {
+			ids = append(ids, m.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return msgs, nil
+	}
+	rm, err := GetChatMessageReasoningsByMessageIDs(userID, ids)
+	if err != nil {
+		return nil, err
+	}
+	if len(rm) == 0 {
+		return msgs, nil
+	}
+	for i := range msgs {
+		if txt, ok := rm[msgs[i].ID]; ok && txt != "" {
+			tt := txt
+			msgs[i].Reasoning = &tt
+		}
+	}
+	return msgs, nil
 }
 
 func (m *ChatMessage) Update() error {

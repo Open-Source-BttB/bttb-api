@@ -70,6 +70,10 @@ func convertCoreMessagesToGeminiContents(messages []*core.Message) ([]*genai.Con
 			})
 		}
 
+		// Collect tool results into a separate slice — the Gemini API requires
+		// FunctionResponse parts in a "user" role content, not in the "model"
+		// role content where FunctionCall parts belong.
+		toolResultParts := make([]*genai.Part, 0)
 		if len(msg.ToolResult) > 0 {
 			for _, tr := range msg.ToolResult {
 				if tr == nil {
@@ -80,30 +84,36 @@ func convertCoreMessagesToGeminiContents(messages []*core.Message) ([]*genai.Con
 					continue
 				}
 				if toolName := toolResultName(msg, tr, toolNameByCallID, toolNameByID); toolName != "" {
-					parts = append(parts, genai.NewPartFromFunctionResponse(toolName, payload))
+					toolResultParts = append(toolResultParts, genai.NewPartFromFunctionResponse(toolName, payload))
 					continue
 				}
-				// Fallback to plain text if we can't map the tool name.
 				if resultText := toolResultTextFromPayload(payload); resultText != "" {
-					parts = append(parts, &genai.Part{Text: resultText})
+					toolResultParts = append(toolResultParts, &genai.Part{Text: resultText})
 				}
 			}
 		}
 
-		if len(parts) == 0 {
+		if len(parts) == 0 && len(toolResultParts) == 0 {
 			continue
 		}
 
-		role := genai.RoleUser
-		if msg.Role == core.AssistantMessageRole {
-			// genai.RoleModel indicates the AI/LLM/assistant's turn in the conversation.
-			role = genai.RoleModel
+		if len(parts) > 0 {
+			role := genai.RoleUser
+			if msg.Role == core.AssistantMessageRole {
+				role = genai.RoleModel
+			}
+			contents = append(contents, &genai.Content{
+				Role:  role,
+				Parts: parts,
+			})
 		}
 
-		contents = append(contents, &genai.Content{
-			Role:  role,
-			Parts: parts,
-		})
+		if len(toolResultParts) > 0 {
+			contents = append(contents, &genai.Content{
+				Role:  genai.RoleUser,
+				Parts: toolResultParts,
+			})
+		}
 	}
 
 	var systemInstruction *genai.Content
@@ -148,9 +158,6 @@ func toolResultName(msg *core.Message, result *core.ToolResult, nameByCallID map
 	if msg != nil {
 		for _, tc := range msg.ToolCalls {
 			if tc == nil || tc.Name == "" {
-				continue
-			}
-			if len(tc.ThoughtSignature) == 0 {
 				continue
 			}
 			if result.CallID != "" && tc.CallID == result.CallID {

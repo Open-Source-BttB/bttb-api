@@ -266,7 +266,8 @@ func (a *Agent) RunStream(ctx context.Context, opts ...RunOptionFunc) *StreamRun
 	}
 
 	// buffered, non-blocking channels
-	outAggChan := make(chan AgentRunAggregator, 10)
+	// Buffered so turn-response can interleave reads with delta/part; non-blocking sends still drop when full.
+	outAggChan := make(chan AgentRunAggregator, 64)
 	outDeltaChan := make(chan *core.Delta, 10)
 	outPartChan := make(chan *core.Part, 10)
 	outErrChan := make(chan error, 10)

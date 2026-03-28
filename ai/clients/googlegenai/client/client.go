@@ -5,12 +5,75 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
 	"bttb/ai/core"
 
 	"github.com/go-logr/logr"
 	"google.golang.org/genai"
 )
+
+func friendlyGeminiError(err error) error {
+	if err == nil {
+		return nil
+	}
+	s := err.Error()
+	sl := strings.ToLower(s)
+
+	// Auth / permission
+	if strings.Contains(s, "PERMISSION_DENIED") || strings.Contains(sl, "permission_denied") || strings.Contains(sl, "permission denied") || strings.Contains(sl, "403") {
+		return fmt.Errorf("Access denied. Please check permissions and try again.")
+	}
+	if strings.Contains(sl, "api key") && (strings.Contains(sl, "invalid") || strings.Contains(sl, "not valid") || strings.Contains(sl, "missing")) {
+		return fmt.Errorf("Authentication failed. Please check the API key configuration.")
+	}
+
+	// Quota / rate limit
+	if strings.Contains(s, "RESOURCE_EXHAUSTED") || strings.Contains(sl, "resource_exhausted") || strings.Contains(sl, "quota") {
+		return fmt.Errorf("We're being rate-limited right now. Please wait a moment and try again.")
+	}
+	if strings.Contains(sl, "429") || strings.Contains(sl, "rate limit") || strings.Contains(sl, "too many requests") {
+		return fmt.Errorf("We’re being rate-limited right now. Please wait a moment and try again.")
+	}
+
+	// Server errors
+	if strings.Contains(sl, "500") || strings.Contains(sl, "502") || strings.Contains(sl, "503") || strings.Contains(sl, "internal") || strings.Contains(sl, "overloaded") {
+		return fmt.Errorf("The AI service is temporarily unavailable. Please try again in a moment.")
+	}
+
+	// Model not found
+	if strings.Contains(sl, "not found") || strings.Contains(sl, "404") || strings.Contains(sl, "model not found") {
+		return fmt.Errorf("The requested model was not found. Please check the model name in your settings.")
+	}
+
+	// Invalid argument / bad request
+	if strings.Contains(s, "INVALID_ARGUMENT") || strings.Contains(sl, "invalid_argument") || strings.Contains(sl, "invalid argument") || strings.Contains(sl, "400") {
+		return fmt.Errorf("The request settings were invalid. Please adjust your settings and try again.")
+	}
+
+	// Timeouts / cancellations
+	if strings.Contains(sl, "deadline exceeded") || strings.Contains(sl, "context deadline exceeded") {
+		return fmt.Errorf("The request timed out. Please try again.")
+	}
+	if strings.Contains(sl, "context canceled") || strings.Contains(sl, "context cancelled") {
+		return fmt.Errorf("The request was cancelled. Please try again.")
+	}
+
+	return err
+}
+
+func validateGeminiParams(req *ChatRequest) error {
+	if req == nil {
+		return nil
+	}
+	if req.MaxOutputTokens != nil && *req.MaxOutputTokens <= 0 {
+		return fmt.Errorf("max output tokens must be > 0 (got %d)", *req.MaxOutputTokens)
+	}
+	if req.ThinkingBudget != nil && *req.ThinkingBudget < 0 {
+		return fmt.Errorf("thinking budget must be >= 0 (got %d)", *req.ThinkingBudget)
+	}
+	return nil
+}
 
 // GoogleGenAIClient wraps the new Google GenAI SDK client
 type GoogleGenAIClient struct {
@@ -40,6 +103,9 @@ func (c *GoogleGenAIClient) Done() {
 // Chat performs a non-streaming chat completion
 func (c *GoogleGenAIClient) Chat(ctx context.Context, req *ChatRequest) (ChatResponse, error) {
 	c.logger.V(1).Info("performing non-streaming chat", "model", req.Model)
+	if err := validateGeminiParams(req); err != nil {
+		return ChatResponse{}, fmt.Errorf("Your settings are invalid: %v.", err)
+	}
 
 	// Convert core messages to Gemini contents
 	contents, systemInstruction := convertCoreMessagesToGeminiContents(req.Messages)
@@ -75,7 +141,7 @@ func (c *GoogleGenAIClient) Chat(ctx context.Context, req *ChatRequest) (ChatRes
 	if systemInstruction != nil {
 		config.SystemInstruction = systemInstruction
 	}
-	if thinking := thinkingConfigFromParams(req.Thinking, req.ThinkingBudget, req.ThinkingLevel); thinking != nil {
+	if thinking := thinkingConfigFromParams(req.Model, req.Thinking, req.ThinkingBudget, req.ThinkingLevel); thinking != nil {
 		config.ThinkingConfig = thinking
 	}
 	if len(genaiTools) > 0 {
@@ -86,7 +152,18 @@ func (c *GoogleGenAIClient) Chat(ctx context.Context, req *ChatRequest) (ChatRes
 	// Generate content
 	result, err := c.client.Models.GenerateContent(ctx, req.Model, contents, config)
 	if err != nil {
-		return ChatResponse{}, fmt.Errorf("failed to generate content: %w", err)
+		return ChatResponse{}, friendlyGeminiError(fmt.Errorf("failed to generate content: %w", err))
+	}
+
+	// Response-level safety/finish handling: the call succeeded but produced no usable text.
+	if result != nil && strings.TrimSpace(result.Text()) == "" && len(result.Candidates) > 0 && result.Candidates[0] != nil {
+		fr := strings.ToLower(strings.TrimSpace(string(result.Candidates[0].FinishReason)))
+		switch fr {
+		case "safety", "blocked", "block", "content_filter", "content_filtering":
+			return ChatResponse{}, fmt.Errorf("I can’t help with that request. Try rephrasing or asking about a different topic.")
+		case "recitation", "copyright":
+			return ChatResponse{}, fmt.Errorf("I can’t complete that request because it may reproduce copyrighted content. Try asking for a summary instead.")
+		}
 	}
 
 	// Convert response to core message
@@ -143,6 +220,19 @@ func (c *GoogleGenAIClient) ChatStream(ctx context.Context, req *ChatRequest) (
 	}
 
 	go func() {
+		const streamTimeout = 5 * time.Minute
+		streamCtx, streamCancel := context.WithTimeout(ctx, streamTimeout)
+		defer streamCancel()
+
+		if err := validateGeminiParams(req); err != nil {
+			errChan <- fmt.Errorf("Your settings are invalid: %v.", err)
+			close(msgChan)
+			close(deltaChan)
+			close(partChan)
+			close(errChan)
+			return
+		}
+
 		// Create generation config
 		config := &genai.GenerateContentConfig{}
 
@@ -165,7 +255,7 @@ func (c *GoogleGenAIClient) ChatStream(ctx context.Context, req *ChatRequest) (
 		if systemInstruction != nil {
 			config.SystemInstruction = systemInstruction
 		}
-		if thinking := thinkingConfigFromParams(req.Thinking, req.ThinkingBudget, req.ThinkingLevel); thinking != nil {
+		if thinking := thinkingConfigFromParams(req.Model, req.Thinking, req.ThinkingBudget, req.ThinkingLevel); thinking != nil {
 			config.ThinkingConfig = thinking
 		}
 		if len(genaiTools) > 0 {
@@ -178,7 +268,7 @@ func (c *GoogleGenAIClient) ChatStream(ctx context.Context, req *ChatRequest) (
 		c.logger.V(1).Info("gemini contents:", "contents", contents)
 
 		// Start streaming
-		stream := c.client.Models.GenerateContentStream(ctx, req.Model, contents, config)
+		stream := c.client.Models.GenerateContentStream(streamCtx, req.Model, contents, config)
 
 		defer close(msgChan)
 		defer close(deltaChan)
@@ -186,47 +276,48 @@ func (c *GoogleGenAIClient) ChatStream(ctx context.Context, req *ChatRequest) (
 		defer close(errChan)
 
 		acc := NewGeminiStreamAcc()
+		var pendingOutputText strings.Builder
+		sawToolCalls := false
+		outputTextUnlocked := false
+		outputTextUnlockAfter := 800 * time.Millisecond
+		stepStart := time.Now()
+		suppressOutputText := false
 
-		// The new SDK returns an iterator, not a channel
 		for result, err := range stream {
 			if err != nil {
-				errChan <- fmt.Errorf("stream error: %w", err)
+				errChan <- friendlyGeminiError(fmt.Errorf("stream error: %w", err))
 				return
 			}
 
-			// Add result to accumulator
 			acc.Add(result)
 
-			// Send text deltas
-			if deltaText := acc.GetDelta(); deltaText != "" {
-				delta := &core.Delta{
-					Type:  "response.output_text.delta",
-					Delta: deltaText,
+			// --- Thought block lifecycle (aligned with OpenAI reasoning_summary events) ---
+			if acc.ThoughtBlockJustStarted() {
+				if thoughtDelta := acc.GetThoughtDelta(); thoughtDelta != "" {
+					select {
+					case deltaChan <- &core.Delta{
+						Type:  "response.reasoning_summary_text.delta",
+						Delta: thoughtDelta,
+					}:
+					case <-ctx.Done():
+						errChan <- ctx.Err()
+						return
+					}
+					select {
+					case partChan <- &core.Part{
+						Type: "response.reasoning_summary_part.added",
+						Text: thoughtDelta,
+					}:
+					case <-ctx.Done():
+						errChan <- ctx.Err()
+						return
+					}
 				}
+			} else if thoughtDelta := acc.GetThoughtDelta(); thoughtDelta != "" {
 				select {
-				case deltaChan <- delta:
-				case <-ctx.Done():
-					errChan <- ctx.Err()
-					return
-				}
-			}
-
-			// Send thinking summary deltas
-			if thoughtDelta := acc.GetThoughtDelta(); thoughtDelta != "" {
-				delta := &core.Delta{
+				case deltaChan <- &core.Delta{
 					Type:  "response.reasoning_summary_text.delta",
 					Delta: thoughtDelta,
-				}
-				select {
-				case deltaChan <- delta:
-				case <-ctx.Done():
-					errChan <- ctx.Err()
-					return
-				}
-				select {
-				case partChan <- &core.Part{
-					Type: "response.reasoning_summary_part.added",
-					Text: thoughtDelta,
 				}:
 				case <-ctx.Done():
 					errChan <- ctx.Err()
@@ -234,8 +325,65 @@ func (c *GoogleGenAIClient) ChatStream(ctx context.Context, req *ChatRequest) (
 				}
 			}
 
-			// Emit completed tool calls (if any) as separate messages
+			if summary, ok := acc.ThoughtBlockJustEnded(); ok {
+				select {
+				case partChan <- &core.Part{
+					Type: "response.reasoning_summary_part.done",
+					Text: summary,
+				}:
+				case <-ctx.Done():
+					errChan <- ctx.Err()
+					return
+				}
+			}
+
+			// --- Output text deltas ---
+			if textDelta := acc.GetDelta(); textDelta != "" {
+				if suppressOutputText || sawToolCalls {
+					// Tool path: don't stream any output_text for this step.
+				} else {
+				// Short grace period: buffer output text to avoid showing
+				// "pre-tool" drafts that are often repeated after tools run.
+				// After the grace window passes with no tool calls, unlock
+				// streaming and forward output deltas live.
+				if !outputTextUnlocked && !sawToolCalls && time.Since(stepStart) >= outputTextUnlockAfter {
+					outputTextUnlocked = true
+					if pendingOutputText.Len() > 0 {
+						select {
+						case deltaChan <- &core.Delta{
+							Type:  "response.output_text.delta",
+							Delta: pendingOutputText.String(),
+						}:
+						case <-ctx.Done():
+							errChan <- ctx.Err()
+							return
+						}
+						pendingOutputText.Reset()
+					}
+				}
+
+				if outputTextUnlocked {
+					select {
+					case deltaChan <- &core.Delta{
+						Type:  "response.output_text.delta",
+						Delta: textDelta,
+					}:
+					case <-ctx.Done():
+						errChan <- ctx.Err()
+						return
+					}
+				} else {
+					pendingOutputText.WriteString(textDelta)
+				}
+				}
+			}
+
+			// --- Tool calls ---
 			if toolCalls := acc.GetAllToolCalls(); len(toolCalls) > 0 {
+				sawToolCalls = true
+				suppressOutputText = true
+				outputTextUnlocked = false
+				pendingOutputText.Reset()
 				select {
 				case msgChan <- &core.Message{
 					ToolCalls: toolCalls,
@@ -259,7 +407,9 @@ func (c *GoogleGenAIClient) ChatStream(ctx context.Context, req *ChatRequest) (
 				}
 			}
 
-			// Check for completed content
+			// Finished content goes on msgChan for memory/agent loop.
+			// response.completed is NOT emitted here; the route handler
+			// sends the single terminal {"ok":true} after all channels close.
 			if text, ok := acc.JustFinishedContent(); ok {
 				select {
 				case msgChan <- &core.Message{
@@ -272,28 +422,28 @@ func (c *GoogleGenAIClient) ChatStream(ctx context.Context, req *ChatRequest) (
 				}
 			}
 
-			if summary, ok := acc.JustFinishedThoughtSummary(); ok {
-				select {
-				case partChan <- &core.Part{
-					Type: "response.reasoning_summary_part.done",
-					Text: summary,
-				}:
-				case <-ctx.Done():
-					errChan <- ctx.Err()
-					return
-				}
-			}
-
-			// Send completion part when finished
 			if acc.IsFinished() {
-				select {
-				case partChan <- &core.Part{Type: "response.completed"}:
-				case <-ctx.Done():
-					errChan <- ctx.Err()
-					return
-				}
 				break
 			}
+		}
+
+		// Flush buffered output text deltas only if this step did not use tools.
+		if !sawToolCalls && pendingOutputText.Len() > 0 && !outputTextUnlocked {
+			select {
+			case deltaChan <- &core.Delta{
+				Type:  "response.output_text.delta",
+				Delta: pendingOutputText.String(),
+			}:
+			case <-ctx.Done():
+				errChan <- ctx.Err()
+				return
+			}
+		}
+
+		// Response-level terminal error (e.g., safety block): surface as error so UI can stop.
+		if termErr := acc.TerminalError(); termErr != "" {
+			errChan <- fmt.Errorf("%s", termErr)
+			return
 		}
 	}()
 
@@ -311,33 +461,62 @@ func (c *GoogleGenAIClient) Vector(ctx context.Context, content string) (*core.E
 	}, fmt.Errorf("vector embeddings not implemented in new SDK migration")
 }
 
-func thinkingConfigFromParams(thinking *bool, thinkingBudget *int64, thinkingLevel *string) *genai.ThinkingConfig {
-	cfg := &genai.ThinkingConfig{
-		IncludeThoughts: true,
+func isGemini3Model(model string) bool {
+	m := strings.ToLower(strings.TrimSpace(model))
+	return strings.HasPrefix(m, "gemini-3") || strings.Contains(m, "gemini-3")
+}
+
+func thinkingConfigFromParams(model string, thinking *bool, thinkingBudget *int64, thinkingLevel *string) *genai.ThinkingConfig {
+	explicitlyEnabled := thinking != nil && *thinking
+	hasLevel := thinkingLevel != nil && strings.TrimSpace(*thinkingLevel) != ""
+	hasBudget := thinkingBudget != nil
+	gemini3 := isGemini3Model(model)
+
+	// Gemini 3 models always think; ensure we stream thoughts and set level.
+	if gemini3 {
+		cfg := &genai.ThinkingConfig{IncludeThoughts: true}
+		if hasLevel {
+			cfg.ThinkingLevel = parseThinkingLevel(*thinkingLevel)
+		} else {
+			cfg.ThinkingLevel = genai.ThinkingLevelHigh
+		}
+		return cfg
 	}
 
-	if thinkingLevel != nil && strings.TrimSpace(*thinkingLevel) != "" {
-		switch strings.ToLower(strings.TrimSpace(*thinkingLevel)) {
-		case "minimal":
-			cfg.ThinkingLevel = genai.ThinkingLevelMinimal
-		case "low":
-			cfg.ThinkingLevel = genai.ThinkingLevelLow
-		case "medium":
-			cfg.ThinkingLevel = genai.ThinkingLevelMedium
-		case "high":
-			cfg.ThinkingLevel = genai.ThinkingLevelHigh
-		default:
-			// ignore invalid
-		}
+	// Gemini 2.5 and earlier: only enable thinking when explicitly requested.
+	if !explicitlyEnabled && !hasLevel && !hasBudget {
+		return nil
 	}
-	if thinkingBudget != nil {
-		if thinking == nil || *thinking {
-			val := int32(*thinkingBudget)
-			cfg.ThinkingBudget = &val
-		}
+	if thinking != nil && !*thinking {
+		return nil
+	}
+
+	cfg := &genai.ThinkingConfig{IncludeThoughts: true}
+
+	// Gemini 2.5 uses ThinkingBudget (not ThinkingLevel).
+	// When no budget is specified, leave nil so the API uses its default
+	// (dynamic thinking: the model adjusts budget per request complexity).
+	if hasBudget {
+		val := int32(*thinkingBudget)
+		cfg.ThinkingBudget = &val
 	}
 
 	return cfg
+}
+
+func parseThinkingLevel(level string) genai.ThinkingLevel {
+	switch strings.ToLower(strings.TrimSpace(level)) {
+	case "minimal":
+		return genai.ThinkingLevelMinimal
+	case "low":
+		return genai.ThinkingLevelLow
+	case "medium":
+		return genai.ThinkingLevelMedium
+	case "high":
+		return genai.ThinkingLevelHigh
+	default:
+		return genai.ThinkingLevelHigh
+	}
 }
 
 func convertCoreToolsToGenAITools(tools []*core.Tool) ([]*genai.Tool, error) {

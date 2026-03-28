@@ -8,9 +8,6 @@ import (
 	"github.com/lib/pq"
 )
 
-const EmailUnsubscribedCategoriesKey = "email_unsubscribed_categories"
-const EmailCategoryNotification = "notification"
-
 func GetEmailUnsubscribedCategories(userID string) ([]string, error) {
 	pref, err := GetUserPreference(userID, EmailUnsubscribedCategoriesKey)
 	if err != nil {

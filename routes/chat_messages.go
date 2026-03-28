@@ -12,6 +12,15 @@ import (
 // list messages in a conversation
 func listMessages(c *gin.Context) {
 	conversationID := c.Param("id")
+	userIDValue, exists := c.Get("user_id")
+	if !exists {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "User ID not found in context"})
+		return
+	}
+	if _, ok := userIDValue.(string); !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "User ID is not a string"})
+		return
+	}
 	limitStr := c.Query("limit")
 	offsetStr := c.Query("offset")
 	limit := 50
@@ -26,7 +35,22 @@ func listMessages(c *gin.Context) {
 			offset = v
 		}
 	}
+	conv, err := models.GetChatConversationByID(conversationID)
+	if err == sql.ErrNoRows {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Conversation not found"})
+		return
+	} else if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
 	items, err := models.ListChatMessagesByConversation(conversationID, limit, offset)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	// Reasoning is stored under the conversation owner's user_id (see turn-response upsert).
+	// Use that so shared-link viewers still see the same reasoning as the owner.
+	items, err = models.AttachReasoningForUser(conv.UserID, items)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return

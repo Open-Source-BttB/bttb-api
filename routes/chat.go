@@ -95,6 +95,8 @@ func turnResponse(c *gin.Context) {
 		return
 	}
 
+	persistReasoning := models.GetUserPreferenceBool(userID, models.UserPrefPersistReasoningKey, false)
+
 	conversation, err := models.GetChatConversationByID(c.Param("id"))
 	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Conversation not found"})
@@ -205,21 +207,35 @@ func turnResponse(c *gin.Context) {
 
 	// Use shared SSE helper from routes/sse.go
 
+	var rp *chatReasoningPersist
+	if persistReasoning {
+		rp = newChatReasoningPersist(userID, conversation.ID)
+	}
+
 	// Local copies so we can nil them out when closed
 	deltaChan := result.DeltaChan
 	partChan := result.PartChan
 	errChan := result.ErrChan
+	aggCh := rp.aggChannel(result)
 
-	for deltaChan != nil || partChan != nil || errChan != nil {
+	for deltaChan != nil || partChan != nil || errChan != nil || aggCh != nil {
 		select {
 		case <-ctx.Done():
 			// client disconnected
 			return
 
+		case _, ok := <-aggCh:
+			if !ok {
+				aggCh = nil
+				break
+			}
+			rp.onAggSnapshot()
+
 		case part, ok := <-partChan:
 			if !ok {
 				partChan = nil
 			} else if part != nil {
+				rp.onReasoningPartDone(part)
 				WriteSSE(c, part.Type, part)
 			}
 
@@ -240,6 +256,8 @@ func turnResponse(c *gin.Context) {
 			}
 		}
 	}
+
+	rp.flushFinal()
 
 	// Signal completion
 	WriteSSE(c, "response.completed", gin.H{"ok": true})

@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
+	"time"
 
 	"github.com/go-logr/logr"
 	"github.com/openai/openai-go/v3"
@@ -25,6 +27,55 @@ type OpenAIClient struct {
 	model string
 
 	logger *logr.Logger
+}
+
+const minMaxOutputTokens = 16
+
+func friendlyOpenAIRequestError(err error) error {
+	if err == nil {
+		return nil
+	}
+	s := err.Error()
+	sl := strings.ToLower(s)
+
+	if strings.Contains(s, "Invalid 'max_output_tokens'") && strings.Contains(s, "Expected a value >=") {
+		return fmt.Errorf("Your settings are invalid: max output tokens must be at least %d. Please increase it and try again.", minMaxOutputTokens)
+	}
+	if strings.Contains(s, "invalid_request_error") {
+		return fmt.Errorf("The request settings were invalid. Please adjust your settings and try again.")
+	}
+	if strings.Contains(s, "401") || strings.Contains(sl, "invalid api key") || strings.Contains(sl, "incorrect api key") {
+		return fmt.Errorf("Authentication failed. Please check the API key configuration.")
+	}
+	if strings.Contains(s, "403") || strings.Contains(sl, "permission denied") {
+		return fmt.Errorf("Access denied. Please check permissions and try again.")
+	}
+	if strings.Contains(s, "404") || strings.Contains(sl, "model not found") || strings.Contains(sl, "does not exist") {
+		return fmt.Errorf("The requested model was not found. Please check the model name in your settings.")
+	}
+	if strings.Contains(s, "429") || strings.Contains(sl, "rate limit") || strings.Contains(sl, "too many requests") {
+		return fmt.Errorf("We're being rate-limited right now. Please wait a moment and try again.")
+	}
+	if strings.Contains(s, "500") || strings.Contains(s, "502") || strings.Contains(s, "503") || strings.Contains(sl, "server error") || strings.Contains(sl, "overloaded") {
+		return fmt.Errorf("The AI service is temporarily unavailable. Please try again in a moment.")
+	}
+	if strings.Contains(sl, "deadline exceeded") || strings.Contains(sl, "context deadline exceeded") {
+		return fmt.Errorf("The request timed out. Please try again.")
+	}
+	if strings.Contains(sl, "context canceled") || strings.Contains(sl, "context cancelled") {
+		return fmt.Errorf("The request was cancelled. Please try again.")
+	}
+	return err
+}
+
+func normalizeMaxOutputTokens(v *int64) (out *int64, userErr error) {
+	if v == nil {
+		return nil, nil
+	}
+	if *v < minMaxOutputTokens {
+		return nil, fmt.Errorf("max output tokens must be at least %d (got %d)", minMaxOutputTokens, *v)
+	}
+	return v, nil
 }
 
 // ClientOption is a function that modifies the client
@@ -149,20 +200,41 @@ func (c *OpenAIClient) Response(ctx context.Context, req *ResponseRequest) (Resp
 		// },
 	})
 	if err != nil {
-		return ResponseResponse{}, err
+		return ResponseResponse{}, friendlyOpenAIRequestError(err)
+	}
+
+	// Check response-level status before extracting content.
+	switch res.Status {
+	case responses.ResponseStatusFailed:
+		return ResponseResponse{}, fmt.Errorf("Something went wrong while generating the response. Please try again.")
+	case responses.ResponseStatusIncomplete:
+		return ResponseResponse{}, fmt.Errorf("The response was cut off before it could finish. Try increasing the max output tokens.")
+	case responses.ResponseStatusCancelled:
+		return ResponseResponse{}, fmt.Errorf("The request was cancelled. Please try again.")
 	}
 
 	// Extract assistant text content from non-streaming output
 	content := ""
-	for _, item := range res.Output { // []responses.ResponseOutputItemUnion
+	hasRefusal := false
+	for _, item := range res.Output {
 		switch v := item.AsAny().(type) {
 		case responses.ResponseOutputMessage:
 			for _, cpart := range v.Content {
 				if cpart.Type == "output_text" && cpart.Text != "" {
 					content += cpart.Text
 				}
+				if cpart.Refusal != "" {
+					hasRefusal = true
+				}
 			}
 		}
+	}
+
+	if hasRefusal && content == "" {
+		return ResponseResponse{}, fmt.Errorf("I can't help with that request. Try rephrasing or asking about a different topic.")
+	}
+	if content == "" && res.Status == responses.ResponseStatusCompleted {
+		return ResponseResponse{}, fmt.Errorf("The model finished without producing a response. Please try again.")
 	}
 
 	return ResponseResponse{
@@ -242,7 +314,12 @@ func (c *OpenAIClient) ResponseStream(ctx context.Context, req *ChatRequest) (
 		}
 		// MaxOutputTokens
 		if req.MaxOutputTokens != nil {
-			newParams.MaxOutputTokens = param.NewOpt(int64(*req.MaxOutputTokens))
+			if normalized, userErr := normalizeMaxOutputTokens(req.MaxOutputTokens); userErr != nil {
+				errChan <- fmt.Errorf("Your settings are invalid: %v.", userErr)
+				return
+			} else if normalized != nil {
+				newParams.MaxOutputTokens = param.NewOpt(int64(*normalized))
+			}
 		}
 		// TopP
 		if req.TopP != nil {
@@ -258,28 +335,93 @@ func (c *OpenAIClient) ResponseStream(ctx context.Context, req *ChatRequest) (
 		defer stream.Close()
 
 		acc := NewResponseStreamAcc()
+		var pendingOutputText strings.Builder
+		sawToolCalls := false
+		outputTextUnlocked := false
+		outputTextUnlockAfter := 800 * time.Millisecond
+		stepStart := time.Now()
+		suppressOutputText := false
 
 		for stream.Next() {
 			data := stream.Current()
 
-			// c.logger.V(1).Info("received::: data type", "dataType", data.Type)
+			c.logger.V(1).Info("openai stream event", "type", data.Type)
 
 			// forward typed deltas if present
 			if data.Delta != "" {
-				delta := &core.Delta{
-					Type:  data.Type,
-					Delta: data.Delta,
-				}
-				select {
-				case deltaChan <- delta:
-				case <-ctx.Done():
-					errChan <- ctx.Err()
-					return
+				// Buffer output_text deltas until we know whether this model step
+				// will invoke tools. Tool-using steps are typically followed by
+				// another model call, which can make early streamed text feel
+				// duplicated/repetitive in the UI.
+				if data.Type == "response.output_text.delta" {
+					if suppressOutputText || sawToolCalls {
+						// Tool path: don't stream any output_text for this step.
+						continue
+					}
+					// Short grace period: buffer output text to avoid showing
+					// "pre-tool" drafts that are often repeated after tools run.
+					// After the grace window passes with no tool calls, unlock
+					// streaming and forward output deltas live.
+					if !outputTextUnlocked && !sawToolCalls && time.Since(stepStart) >= outputTextUnlockAfter {
+						outputTextUnlocked = true
+						if pendingOutputText.Len() > 0 {
+							select {
+							case deltaChan <- &core.Delta{
+								Type:  "response.output_text.delta",
+								Delta: pendingOutputText.String(),
+							}:
+							case <-ctx.Done():
+								errChan <- ctx.Err()
+								return
+							}
+							pendingOutputText.Reset()
+						}
+					}
+
+					if outputTextUnlocked {
+						select {
+						case deltaChan <- &core.Delta{
+							Type:  "response.output_text.delta",
+							Delta: data.Delta,
+						}:
+						case <-ctx.Done():
+							errChan <- ctx.Err()
+							return
+						}
+					} else {
+						pendingOutputText.WriteString(data.Delta)
+					}
+				} else {
+					delta := &core.Delta{
+						Type:  data.Type,
+						Delta: data.Delta,
+					}
+					select {
+					case deltaChan <- delta:
+					case <-ctx.Done():
+						errChan <- ctx.Err()
+						return
+					}
 				}
 			}
 
 			// add event to accumulator
 			acc.Add(data)
+
+			// Detect tool call start ASAP (before JustFinishedToolCall()) so we can
+			// avoid flushing any "pre-tool" text that might later be repeated.
+			for {
+				_, itemType, _, ok := acc.JustOutputItemAdded()
+				if !ok {
+					break
+				}
+				if itemType == "function_call" {
+					sawToolCalls = true
+					suppressOutputText = true
+					outputTextUnlocked = false
+					pendingOutputText.Reset()
+				}
+			}
 
 			// // Surface terminal/structural signals directly so downstream can render reliably
 			// if data.Type == "response.output_item.done" {
@@ -291,14 +433,8 @@ func (c *OpenAIClient) ResponseStream(ctx context.Context, req *ChatRequest) (
 			// 	}
 			// }
 
-			if data.Type == "response.completed" {
-				select {
-				case partChan <- &core.Part{Type: "response.completed"}:
-				case <-ctx.Done():
-					errChan <- ctx.Err()
-					return
-				}
-			}
+			// response.completed is NOT forwarded here; the route handler
+			// sends the single terminal {"ok":true} after all channels close.
 
 			// Emit content part events (added/done)
 			for {
@@ -382,6 +518,10 @@ func (c *OpenAIClient) ResponseStream(ctx context.Context, req *ChatRequest) (
 
 			// Emit finished function tool calls
 			if callID, name, args, ok := acc.JustFinishedToolCall(); ok {
+				sawToolCalls = true
+				suppressOutputText = true
+				outputTextUnlocked = false
+				pendingOutputText.Reset()
 				msgChan <- &core.Message{ToolCalls: []*core.ToolCall{{
 					CallID:    callID,
 					Name:      name,
@@ -417,8 +557,39 @@ func (c *OpenAIClient) ResponseStream(ctx context.Context, req *ChatRequest) (
 
 		}
 
+		// Flush buffered output text deltas only if this step did not use tools.
+		if !sawToolCalls && pendingOutputText.Len() > 0 && !outputTextUnlocked {
+			select {
+			case deltaChan <- &core.Delta{
+				Type:  "response.output_text.delta",
+				Delta: pendingOutputText.String(),
+			}:
+			case <-ctx.Done():
+				errChan <- ctx.Err()
+				return
+			}
+		}
+
 		if stream.Err() != nil {
-			errChan <- stream.Err()
+			c.logger.V(0).Info("openai stream error", "error", stream.Err())
+			errChan <- friendlyOpenAIRequestError(stream.Err())
+		}
+
+		// Flush any text accumulated but never marked done (e.g. stream cut short).
+		if remaining := acc.FlushRemainingContent(); remaining != "" {
+			c.logger.V(1).Info("openai stream: flushing remaining content", "len", len(remaining))
+			select {
+			case msgChan <- &core.Message{Content: remaining}:
+			case <-ctx.Done():
+			}
+		}
+
+		// If the response ended with a terminal failure status (incomplete,
+		// failed), surface it as an error so the UI can stop its spinner and
+		// show a message to the user.
+		if termErr := acc.TerminalError(); termErr != "" {
+			c.logger.V(0).Info("openai stream terminated abnormally", "error", termErr)
+			errChan <- fmt.Errorf("%s", termErr)
 		}
 	}()
 

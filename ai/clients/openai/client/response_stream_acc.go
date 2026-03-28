@@ -73,6 +73,10 @@ type ResponseStreamAcc struct {
 	finishedWebSearchIndex        map[int64]bool
 	finishedImageGenIndex         map[int64]bool
 	finishedFileSearchIndex       map[int64]bool
+
+	// terminal response status (response.incomplete, response.failed, etc.)
+	responseStatus string
+	responseError  string
 }
 
 func NewResponseStreamAcc() *ResponseStreamAcc {
@@ -108,6 +112,12 @@ func (a *ResponseStreamAcc) Add(ev responses.ResponseStreamEventUnion) {
 			text        string
 			refusal     string
 		}{outputIndex: added.OutputIndex, partType: added.Part.Type, text: added.Part.Text, refusal: added.Part.Refusal})
+		// If the API streams a refusal, treat it as a terminal condition so the UI can
+		// stop any spinners and display a user-friendly message.
+		if added.Part.Refusal != "" && a.responseError == "" {
+			a.responseStatus = "refused"
+			a.responseError = "I can't help with that request. Try rephrasing or asking about a different topic."
+		}
 	case "response.content_part.done":
 		done := ev.AsResponseContentPartDone()
 		a.contentPartDoneQueue = append(a.contentPartDoneQueue, struct {
@@ -116,6 +126,10 @@ func (a *ResponseStreamAcc) Add(ev responses.ResponseStreamEventUnion) {
 			text        string
 			refusal     string
 		}{outputIndex: done.OutputIndex, partType: done.Part.Type, text: done.Part.Text, refusal: done.Part.Refusal})
+		if done.Part.Refusal != "" && a.responseError == "" {
+			a.responseStatus = "refused"
+			a.responseError = "I can't help with that request. Try rephrasing or asking about a different topic."
+		}
 
 	case "response.reasoning_summary_part.added":
 		added := ev.AsResponseReasoningSummaryPartAdded()
@@ -267,6 +281,34 @@ func (a *ResponseStreamAcc) Add(ev responses.ResponseStreamEventUnion) {
 				st.arguments.WriteString(fd.Arguments)
 			}
 		}
+
+	// Explicit refusal stream events (some SDKs/models emit these rather than
+	// embedding refusal content into content_part.* events).
+	case "response.refusal.delta":
+		// no-op (we only need the terminal signal)
+	case "response.refusal.done":
+		a.responseStatus = "refused"
+		if a.responseError == "" {
+			a.responseError = "I can't help with that request. Try rephrasing or asking about a different topic."
+		}
+
+	case "response.completed":
+		a.responseStatus = "completed"
+	case "response.cancelled":
+		a.responseStatus = "cancelled"
+		if a.responseError == "" {
+			a.responseError = "The request was cancelled. Please try again."
+		}
+	case "response.incomplete":
+		a.responseStatus = "incomplete"
+		if a.responseError == "" {
+			a.responseError = "The response was cut off before it could finish. Try increasing the max output tokens."
+		}
+	case "response.failed":
+		a.responseStatus = "failed"
+		if a.responseError == "" {
+			a.responseError = "Something went wrong while generating the response. Please try again."
+		}
 	}
 }
 
@@ -416,4 +458,29 @@ func (a *ResponseStreamAcc) JustFinishedFileSearch() (*responses.ResponseFileSea
 		}
 	}
 	return nil, false
+}
+
+// TerminalError returns a non-empty error string if the response ended with a
+// non-success terminal status (e.g. "incomplete" when reasoning exhausted the
+// token budget, or "failed" on an API-side error).
+func (a *ResponseStreamAcc) TerminalError() string {
+	return a.responseError
+}
+
+// FlushRemainingContent returns any accumulated text that was never marked as
+// finished via a response.output_text.done event. This handles edge cases where
+// the stream ends abruptly (response.incomplete, response.failed, token
+// exhaustion during reasoning) without the proper completion event.
+func (a *ResponseStreamAcc) FlushRemainingContent() string {
+	for idx, parts := range a.textByIndex {
+		if len(parts) > 0 {
+			text := strings.Join(parts, "")
+			delete(a.textByIndex, idx)
+			delete(a.finishedContentIndex, idx)
+			if text != "" {
+				return text
+			}
+		}
+	}
+	return ""
 }
