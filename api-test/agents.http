@@ -23,7 +23,29 @@ Content-Type: application/json
 
 {
   "description": "Updated description",
+  "intro_options": [
+    {
+      "text": "Pray with me",
+      "label": "Prayer",
+      "prompt": "Lead me in a short prayer for peace and trust."
+    }
+  ],
   "is_public": false
+}
+
+### Patch intro + intro options only
+PATCH {{host}}/agents/{{createAgent.response.body.id}}
+Content-Type: application/json
+
+{
+  "intro": "Hi there. Pick a starting point:",
+  "intro_options": [
+    {
+      "text": "Give me a 2-minute devotional",
+      "label": "2-min devotional",
+      "prompt": "Share a 2-minute devotional for this morning."
+    }
+  ]
 }
 
 ### Delete the agent

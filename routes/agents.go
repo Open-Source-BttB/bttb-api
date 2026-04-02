@@ -3,6 +3,7 @@ package routes
 import (
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"log"
 	"net/http"
 	"strings"
@@ -126,7 +127,6 @@ type putAgentRequest struct {
 	Name          string  `json:"name"`
 	Description   *string `json:"description"`
 	Personality   *string `json:"personality"`
-	Intro         *string `json:"intro"`
 	IsStock       *bool   `json:"is_stock"`
 	IsPublic      *bool   `json:"is_public"`
 	IsMarketplace *bool   `json:"is_marketplace"`
@@ -167,12 +167,30 @@ func (o *optionalBool) UnmarshalJSON(data []byte) error {
 	return json.Unmarshal(data, &o.Value)
 }
 
+// optionalJSON tracks whether a JSON key was present (PATCH: omit = leave existing).
+type optionalJSON struct {
+	Present bool
+	Value   *json.RawMessage
+}
+
+func (o *optionalJSON) UnmarshalJSON(data []byte) error {
+	o.Present = true
+	if len(data) == 4 && string(data) == "null" {
+		o.Value = nil
+		return nil
+	}
+	raw := json.RawMessage(data)
+	o.Value = &raw
+	return nil
+}
+
 // patchAgentRequest is used for PATCH (partial update). Only present fields are applied.
 type patchAgentRequest struct {
 	Name          optionalString `json:"name"`
 	Description   optionalString `json:"description"`
 	Personality   optionalString `json:"personality"`
 	Intro         optionalString `json:"intro"`
+	IntroOptions  optionalJSON   `json:"intro_options"`
 	IsStock       optionalBool   `json:"is_stock"`
 	IsPublic      optionalBool   `json:"is_public"`
 	IsMarketplace optionalBool   `json:"is_marketplace"`
@@ -207,9 +225,6 @@ func createAgent(c *gin.Context) {
 	agent.CreatorID = &userID
 	agent.Description = req.Description
 	agent.Personality = req.Personality
-	if req.Intro != nil && strings.TrimSpace(*req.Intro) != "" {
-		agent.Intro = req.Intro
-	}
 	if req.IsStock != nil {
 		agent.IsStock = *req.IsStock
 	}
@@ -243,11 +258,6 @@ func putAgent(c *gin.Context) {
 
 	a.Name = req.Name
 	a.Description = req.Description
-	if req.Intro != nil && strings.TrimSpace(*req.Intro) != "" {
-		a.Intro = req.Intro
-	} else {
-		a.Intro = nil
-	}
 	if req.IsStock != nil {
 		a.IsStock = *req.IsStock
 	} else {
@@ -305,6 +315,14 @@ func patchAgent(c *gin.Context) {
 			a.Intro = nil
 		}
 	}
+	if req.IntroOptions.Present {
+		options, parseErr := parseAndValidateAgentIntroOptions(req.IntroOptions.Value)
+		if parseErr != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": parseErr.Error()})
+			return
+		}
+		a.IntroOptions = options
+	}
 	if req.IsStock.Present {
 		a.IsStock = req.IsStock.Value
 	}
@@ -331,4 +349,26 @@ func deleteAgent(c *gin.Context) {
 		return
 	}
 	c.Status(http.StatusNoContent)
+}
+
+func parseAndValidateAgentIntroOptions(raw *json.RawMessage) ([]models.AgentIntroOption, error) {
+	if raw == nil {
+		return nil, nil
+	}
+	if string(*raw) == "null" {
+		return nil, nil
+	}
+	var options []models.AgentIntroOption
+	if err := json.Unmarshal(*raw, &options); err != nil {
+		return nil, fmt.Errorf("intro_options must be a valid JSON array")
+	}
+	for i := range options {
+		options[i].Text = strings.TrimSpace(options[i].Text)
+		options[i].Label = strings.TrimSpace(options[i].Label)
+		options[i].Prompt = strings.TrimSpace(options[i].Prompt)
+		if options[i].Text == "" || options[i].Prompt == "" {
+			return nil, fmt.Errorf("intro_options[%d] requires non-empty text, label, and prompt", i)
+		}
+	}
+	return options, nil
 }

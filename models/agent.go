@@ -3,6 +3,7 @@ package models
 import (
 	"bttb/db"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -11,18 +12,25 @@ import (
 )
 
 type Agent struct {
-	ID            string    `json:"id"`
-	CreatorID     *string   `json:"creator_id,omitempty"`
-	Name          string    `json:"name"`
-	Alias         *string   `json:"alias,omitempty"`
-	Description   *string   `json:"description,omitempty"`
-	Personality   *string   `json:"personality,omitempty"`
-	Intro         *string   `json:"intro,omitempty"`
-	IsStock       bool      `json:"is_stock"`
-	IsPublic      bool      `json:"is_public"`
-	IsMarketplace bool      `json:"is_marketplace"`
-	CreatedAt     time.Time `json:"created_at"`
-	UpdatedAt     time.Time `json:"updated_at"`
+	ID            string             `json:"id"`
+	CreatorID     *string            `json:"creator_id,omitempty"`
+	Name          string             `json:"name"`
+	Alias         *string            `json:"alias,omitempty"`
+	Description   *string            `json:"description,omitempty"`
+	Personality   *string            `json:"personality,omitempty"`
+	Intro         *string            `json:"intro,omitempty"`
+	IntroOptions  []AgentIntroOption `json:"intro_options,omitempty"`
+	IsStock       bool               `json:"is_stock"`
+	IsPublic      bool               `json:"is_public"`
+	IsMarketplace bool               `json:"is_marketplace"`
+	CreatedAt     time.Time          `json:"created_at"`
+	UpdatedAt     time.Time          `json:"updated_at"`
+}
+
+type AgentIntroOption struct {
+	Text   string `json:"text"`
+	Label  string `json:"label"`
+	Prompt string `json:"prompt"`
 }
 
 // AgentInteraction holds an agent plus the user's last interaction time with that agent.
@@ -34,8 +42,8 @@ type AgentInteraction struct {
 // Save inserts a new agent and optionally links it to a Survey Monkey survey.
 func (a *Agent) Save() error {
 	query := `
-        INSERT INTO agents (creator_id, name, description, personality, intro, is_stock, is_public, is_marketplace)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+        INSERT INTO agents (creator_id, name, description, personality, intro, intro_options, is_stock, is_public, is_marketplace)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 		RETURNING id, created_at, updated_at
 	`
 
@@ -60,7 +68,12 @@ func (a *Agent) Save() error {
 		introParam = sql.NullString{String: strings.TrimSpace(*a.Intro), Valid: true}
 	}
 
-	row := db.DB.QueryRow(query, creatorIDParam, a.Name, descriptionParam, personalityParam, introParam, a.IsStock, a.IsPublic, a.IsMarketplace)
+	introOptionsParam, err := marshalAgentIntroOptions(a.IntroOptions)
+	if err != nil {
+		return err
+	}
+
+	row := db.DB.QueryRow(query, creatorIDParam, a.Name, descriptionParam, personalityParam, introParam, introOptionsParam, a.IsStock, a.IsPublic, a.IsMarketplace)
 	return row.Scan(&a.ID, &a.CreatedAt, &a.UpdatedAt)
 }
 
@@ -72,11 +85,12 @@ func (a *Agent) Update() error {
 			description = $2,
 			personality = $3,
             intro = $4,
-            is_stock = COALESCE($5, is_stock),
-            is_public = COALESCE($6, is_public),
-            is_marketplace = COALESCE($7, is_marketplace),
+            intro_options = $5,
+            is_stock = COALESCE($6, is_stock),
+            is_public = COALESCE($7, is_public),
+            is_marketplace = COALESCE($8, is_marketplace),
 			updated_at = NOW()
-        WHERE id = $8
+        WHERE id = $9
 		RETURNING updated_at
 	`
 
@@ -101,12 +115,17 @@ func (a *Agent) Update() error {
 		introParam = sql.NullString{String: strings.TrimSpace(*a.Intro), Valid: true}
 	}
 
+	introOptionsParam, err := marshalAgentIntroOptions(a.IntroOptions)
+	if err != nil {
+		return err
+	}
+
 	// Allow keeping existing flags when not provided; set Valid=true to update explicitly
 	isStockParam := sql.NullBool{Bool: a.IsStock, Valid: true}
 	isPublicParam := sql.NullBool{Bool: a.IsPublic, Valid: true}
 	isMarketplaceParam := sql.NullBool{Bool: a.IsMarketplace, Valid: true}
 
-	row := db.DB.QueryRow(query, nameParam, descriptionParam, personalityParam, introParam, isStockParam, isPublicParam, isMarketplaceParam, a.ID)
+	row := db.DB.QueryRow(query, nameParam, descriptionParam, personalityParam, introParam, introOptionsParam, isStockParam, isPublicParam, isMarketplaceParam, a.ID)
 	return row.Scan(&a.UpdatedAt)
 }
 
@@ -119,7 +138,7 @@ func (a *Agent) Delete() error {
 // GetAgentByID fetches an agent by id (Survey Monkey config is not included; use GET /agents/:id/survey-monkey).
 func GetAgentByID(id string) (*Agent, error) {
 	row := db.DB.QueryRow(`
-        SELECT a.id, a.creator_id, a.name, a.description, a.personality, a.intro, a.is_stock, a.is_public, a.is_marketplace, a.created_at, a.updated_at, al.alias
+        SELECT a.id, a.creator_id, a.name, a.description, a.personality, a.intro, a.intro_options, a.is_stock, a.is_public, a.is_marketplace, a.created_at, a.updated_at, al.alias
 		FROM agents a
 		LEFT JOIN LATERAL (
 		    SELECT alias
@@ -137,8 +156,9 @@ func GetAgentByID(id string) (*Agent, error) {
 	var description sql.NullString
 	var personality sql.NullString
 	var intro sql.NullString
+	var introOptions []byte
 	var alias sql.NullString
-	if err := row.Scan(&a.ID, &creator, &a.Name, &description, &personality, &intro, &a.IsStock, &a.IsPublic, &a.IsMarketplace, &a.CreatedAt, &a.UpdatedAt, &alias); err != nil {
+	if err := row.Scan(&a.ID, &creator, &a.Name, &description, &personality, &intro, &introOptions, &a.IsStock, &a.IsPublic, &a.IsMarketplace, &a.CreatedAt, &a.UpdatedAt, &alias); err != nil {
 		return nil, err
 	}
 	if creator.Valid {
@@ -156,6 +176,9 @@ func GetAgentByID(id string) (*Agent, error) {
 	if intro.Valid {
 		v := intro.String
 		a.Intro = &v
+	}
+	if len(introOptions) > 0 {
+		_ = json.Unmarshal(introOptions, &a.IntroOptions)
 	}
 	if alias.Valid {
 		v := alias.String
@@ -188,7 +211,7 @@ func GetAgentInteractionsForUser(userID string, excludeAgentIDs []string) ([]Age
 			WHERE c.user_id = $1 AND c.agent_id IS NOT NULL
 			GROUP BY c.agent_id
 		)
-		SELECT a.id, a.creator_id, a.name, a.description, a.personality, a.intro, a.is_stock, a.is_public, a.is_marketplace, a.created_at, a.updated_at, i.last_interacted_at
+		SELECT a.id, a.creator_id, a.name, a.description, a.personality, a.intro, a.intro_options, a.is_stock, a.is_public, a.is_marketplace, a.created_at, a.updated_at, i.last_interacted_at
 		FROM interacted i
 		JOIN agents a ON a.id = i.agent_id
 		WHERE (
@@ -209,8 +232,9 @@ func GetAgentInteractionsForUser(userID string, excludeAgentIDs []string) ([]Age
 		var description sql.NullString
 		var personality sql.NullString
 		var intro sql.NullString
+		var introOptions []byte
 		var interactedAt time.Time
-		if err := rows.Scan(&a.ID, &creator, &a.Name, &description, &personality, &intro, &a.IsStock, &a.IsPublic, &a.IsMarketplace, &a.CreatedAt, &a.UpdatedAt, &interactedAt); err != nil {
+		if err := rows.Scan(&a.ID, &creator, &a.Name, &description, &personality, &intro, &introOptions, &a.IsStock, &a.IsPublic, &a.IsMarketplace, &a.CreatedAt, &a.UpdatedAt, &interactedAt); err != nil {
 			return nil, err
 		}
 		if creator.Valid {
@@ -229,6 +253,9 @@ func GetAgentInteractionsForUser(userID string, excludeAgentIDs []string) ([]Age
 			v := intro.String
 			a.Intro = &v
 		}
+		if len(introOptions) > 0 {
+			_ = json.Unmarshal(introOptions, &a.IntroOptions)
+		}
 		list = append(list, AgentInteraction{
 			Agent:        a,
 			InteractedAt: &interactedAt,
@@ -244,7 +271,7 @@ func ListAgentsForUser(userID string, limit int) ([]Agent, error) {
 		limit = 50
 	}
 	rows, err := db.DB.Query(`
-        SELECT id, creator_id, name, description, personality, intro, is_stock, is_public, is_marketplace, created_at, updated_at
+        SELECT id, creator_id, name, description, personality, intro, intro_options, is_stock, is_public, is_marketplace, created_at, updated_at
 		FROM agents
 		WHERE is_stock = true OR is_public = true OR creator_id = $1
 		ORDER BY created_at DESC
@@ -262,7 +289,8 @@ func ListAgentsForUser(userID string, limit int) ([]Agent, error) {
 		var description sql.NullString
 		var personality sql.NullString
 		var intro sql.NullString
-		if err := rows.Scan(&a.ID, &creator, &a.Name, &description, &personality, &intro, &a.IsStock, &a.IsPublic, &a.IsMarketplace, &a.CreatedAt, &a.UpdatedAt); err != nil {
+		var introOptions []byte
+		if err := rows.Scan(&a.ID, &creator, &a.Name, &description, &personality, &intro, &introOptions, &a.IsStock, &a.IsPublic, &a.IsMarketplace, &a.CreatedAt, &a.UpdatedAt); err != nil {
 			return nil, err
 		}
 		if creator.Valid {
@@ -280,6 +308,9 @@ func ListAgentsForUser(userID string, limit int) ([]Agent, error) {
 		if intro.Valid {
 			v := intro.String
 			a.Intro = &v
+		}
+		if len(introOptions) > 0 {
+			_ = json.Unmarshal(introOptions, &a.IntroOptions)
 		}
 		list = append(list, a)
 	}
@@ -322,7 +353,7 @@ func ListAgentsFiltered(userID string, includeStock bool, includeMarketplace boo
 	}
 
 	query := fmt.Sprintf(`
-        SELECT id, creator_id, name, description, personality, intro, is_stock, is_public, is_marketplace, created_at, updated_at
+        SELECT id, creator_id, name, description, personality, intro, intro_options, is_stock, is_public, is_marketplace, created_at, updated_at
         FROM agents
         %s
         ORDER BY created_at DESC
@@ -344,7 +375,8 @@ func ListAgentsFiltered(userID string, includeStock bool, includeMarketplace boo
 		var description sql.NullString
 		var personality sql.NullString
 		var intro sql.NullString
-		if err := rows.Scan(&a.ID, &creator, &a.Name, &description, &personality, &intro, &a.IsStock, &a.IsPublic, &a.IsMarketplace, &a.CreatedAt, &a.UpdatedAt); err != nil {
+		var introOptions []byte
+		if err := rows.Scan(&a.ID, &creator, &a.Name, &description, &personality, &intro, &introOptions, &a.IsStock, &a.IsPublic, &a.IsMarketplace, &a.CreatedAt, &a.UpdatedAt); err != nil {
 			return nil, err
 		}
 		if creator.Valid {
@@ -363,7 +395,21 @@ func ListAgentsFiltered(userID string, includeStock bool, includeMarketplace boo
 			v := intro.String
 			a.Intro = &v
 		}
+		if len(introOptions) > 0 {
+			_ = json.Unmarshal(introOptions, &a.IntroOptions)
+		}
 		list = append(list, a)
 	}
 	return list, nil
+}
+
+func marshalAgentIntroOptions(options []AgentIntroOption) (any, error) {
+	if options == nil {
+		return nil, nil
+	}
+	payload, err := json.Marshal(options)
+	if err != nil {
+		return nil, err
+	}
+	return payload, nil
 }
