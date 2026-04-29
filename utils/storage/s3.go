@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"path"
 	"strings"
 
 	"bttb/utils"
@@ -20,12 +21,14 @@ type S3PublicUploader struct {
 	PublicURLBase  string
 	Endpoint       string
 	ForcePathStyle bool
+	Prefix         string
 }
 
 func NewS3PublicUploaderFromEnv() *S3PublicUploader {
 	bucket := utils.GetEnv("EMAIL_IMAGES_S3_BUCKET", "")
 	region := utils.GetEnv("EMAIL_IMAGES_S3_REGION", utils.GetEnv("AWS_REGION", utils.GetEnv("AWS_DEFAULT_REGION", "")))
 	publicBase := utils.GetEnv("EMAIL_IMAGES_PUBLIC_URL_BASE", "")
+	prefix := utils.GetEnv("EMAIL_IMAGES_S3_PREFIX", "")
 
 	// Safety: endpoint overrides are for local/dev MinIO only.
 	// In production, ignore these to avoid accidentally routing uploads to the wrong place.
@@ -56,6 +59,7 @@ func NewS3PublicUploaderFromEnv() *S3PublicUploader {
 		PublicURLBase:  strings.TrimRight(publicBase, "/"),
 		Endpoint:       strings.TrimRight(endpoint, "/"),
 		ForcePathStyle: forcePathStyle,
+		Prefix:         strings.Trim(prefix, "/"),
 	}
 }
 
@@ -63,7 +67,16 @@ func (u *S3PublicUploader) UploadPublicObject(ctx context.Context, key string, c
 	if u.Bucket == "" {
 		return "", "", fmt.Errorf("EMAIL_IMAGES_S3_BUCKET is not set")
 	}
-	storageKey = strings.TrimLeft(key, "/")
+	key = strings.TrimLeft(key, "/")
+	if key == "" {
+		return "", "", fmt.Errorf("storage key is required")
+	}
+
+	if u.Prefix != "" {
+		storageKey = path.Join(u.Prefix, key)
+	} else {
+		storageKey = key
+	}
 	if storageKey == "" {
 		return "", "", fmt.Errorf("storage key is required")
 	}

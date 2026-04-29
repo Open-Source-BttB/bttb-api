@@ -64,7 +64,7 @@ func uploadEmailImage(c *gin.Context) {
 		base = "image"
 	}
 	safeName := base + ext
-	// Bucket already represents the "email-images" namespace; keep key relative to the bucket.
+	// Key is relative; uploader may prepend a configured prefix (e.g. "emails/") for shared buckets.
 	key := fmt.Sprintf("%04d/%02d/%s-%s", now.Year(), int(now.Month()), uuid.NewString(), safeName)
 
 	uploader := storage.NewS3PublicUploaderFromEnv()
