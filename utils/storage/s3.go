@@ -12,7 +12,6 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
-	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 )
 
 type S3PublicUploader struct {
@@ -105,7 +104,6 @@ func (u *S3PublicUploader) UploadPublicObject(ctx context.Context, key string, c
 		Key:         aws.String(storageKey),
 		Body:        body,
 		ContentType: aws.String(contentType),
-		ACL:         types.ObjectCannedACLPublicRead,
 	}
 	if byteSize > 0 {
 		input.ContentLength = aws.Int64(byteSize)
