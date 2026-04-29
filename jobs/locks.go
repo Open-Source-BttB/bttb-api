@@ -13,4 +13,6 @@ const (
 	LockAdminDigestCSV   int64 = 10003
 	LockDailyUserReport  int64 = 10004
 	LockSurveyMonkeySync int64 = 10005
+	LockEmailDispatcher  int64 = 10006
+	LockEmailOutbox      int64 = 10007
 )

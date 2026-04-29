@@ -58,7 +58,7 @@ func GetUserRole(userID string) (*UserRoleData, error) {
 	var roleData UserRoleData
 	err := row.Scan(&roleData.ID, &roleData.UserID, &roleData.Role, &roleData.CreatedAt, &roleData.UpdatedAt)
 	if err != nil {
-		if err.Error() == "sql: no rows in result set" {
+		if err.Error() == "sql GetUserRole: no rows in result set" {
 			return nil, ErrNoRole
 		}
 		return nil, err

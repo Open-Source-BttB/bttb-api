@@ -12,17 +12,17 @@ import (
 )
 
 type AIModel struct {
-	ID           int       `json:"id"`
-	AIProviderID int       `json:"ai_provider_id"`
-	ModelName    string    `json:"model_name"`
-	ModelID      string    `json:"model_id"`
-	Description  *string   `json:"description,omitempty"`
-	ConfigParams []string  `json:"config_params"`
+	ID                 int             `json:"id"`
+	AIProviderID       int             `json:"ai_provider_id"`
+	ModelName          string          `json:"model_name"`
+	ModelID            string          `json:"model_id"`
+	Description        *string         `json:"description,omitempty"`
+	ConfigParams       []string        `json:"config_params"`
 	OverrideParameters json.RawMessage `json:"override_parameters,omitempty"`
-	IsActive     bool      `json:"is_active"`
-	IsEnabled    bool      `json:"is_enabled"`
-	CreatedAt    time.Time `json:"created_at"`
-	UpdatedAt    time.Time `json:"updated_at"`
+	IsActive           bool            `json:"is_active"`
+	IsEnabled          bool            `json:"is_enabled"`
+	CreatedAt          time.Time       `json:"created_at"`
+	UpdatedAt          time.Time       `json:"updated_at"`
 }
 
 type AIModelWithProvider struct {

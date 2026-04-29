@@ -176,8 +176,29 @@ func RegisterRoutes(server *gin.Engine) {
 	authenticatedWithRole.PATCH("/agents/:id", patchAgent)
 	authenticatedWithRole.DELETE("/agents/:id", deleteAgent)
 
-	// superAdmin := authenticated.Group("/")
-	// superAdmin.Use(middlewares.RequireRole(models.RoleSuperAdmin))
+	superAdmin := authenticatedWithRole.Group("/")
+	superAdmin.Use(middlewares.RequireRole(models.RoleSuperAdmin))
+
+	// Emails admin
+	superAdmin.GET("/emails", listEmails)
+	superAdmin.GET("/emails/:id", getEmail)
+	superAdmin.POST("/emails", createEmail)
+	superAdmin.PATCH("/emails/:id", patchEmail)
+	superAdmin.DELETE("/emails/:id", deleteEmail)
+	superAdmin.POST("/emails/:id/send-test", sendEmailTest)
+	superAdmin.POST("/emails/:id/send-now", sendEmailNow)
+	superAdmin.POST("/emails/preview", previewEmail)
+	superAdmin.POST("/emails/images", uploadEmailImage)
+
+	// Email recipient lists (reusable audiences)
+	superAdmin.GET("/email-lists", listEmailLists)
+	superAdmin.POST("/email-lists", createEmailList)
+	superAdmin.GET("/email-lists/:id", getEmailList)
+	superAdmin.PATCH("/email-lists/:id", patchEmailList)
+	superAdmin.DELETE("/email-lists/:id", deleteEmailList)
+	superAdmin.GET("/email-lists/:id/addresses", listEmailListAddresses)
+	superAdmin.POST("/email-lists/:id/addresses", addEmailListAddresses)
+	superAdmin.DELETE("/email-lists/:id/addresses/:address", removeEmailListAddress)
 
 	// AI providers and models
 	authenticatedWithRole.GET("/ai/providers", listAIProviders)

@@ -43,5 +43,3 @@ func WithPgAdvisoryLock(ctx context.Context, lockID int64, fn func() error) erro
 
 	return fn()
 }
-
-

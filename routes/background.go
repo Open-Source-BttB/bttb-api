@@ -26,11 +26,22 @@ func scheduleProductionJobs(scheduler *jobs.Scheduler) {
 	if err := jobs.ScheduleSurveyMonkeySync(scheduler); err != nil {
 		panic("Failed to schedule SurveyMonkey sync job: " + err.Error())
 	}
-	if err := jobs.ScheduleDailyUserEmail(scheduler); err != nil {
-		panic("Failed to schedule daily user email job: " + err.Error())
+	// Legacy daily email is replaced by the admin emails module.
+	// Gate behind ENABLE_LEGACY_DAILY_EMAIL for safe rollback.
+	if os.Getenv("ENABLE_LEGACY_DAILY_EMAIL") == "true" {
+		if err := jobs.ScheduleDailyUserEmail(scheduler); err != nil {
+			panic("Failed to schedule daily user email job: " + err.Error())
+		}
 	}
 	if err := jobs.ScheduleDailyUserReportCSVEmail(scheduler); err != nil {
 		panic("Failed to schedule daily user report CSV email job: " + err.Error())
+	}
+
+	if err := jobs.ScheduleEmailDispatcher(scheduler); err != nil {
+		panic("Failed to schedule email dispatcher job: " + err.Error())
+	}
+	if err := jobs.ScheduleEmailOutbox(scheduler); err != nil {
+		panic("Failed to schedule email outbox job: " + err.Error())
 	}
 
 	// Optional production jobs (uncomment if needed)
