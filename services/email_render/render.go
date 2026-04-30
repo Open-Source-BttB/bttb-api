@@ -2,14 +2,17 @@ package email_render
 
 import (
 	"bttb/models"
+	"bttb/utils"
 	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"html"
 	"html/template"
+	"log"
 	"regexp"
 	"strings"
+	"time"
 )
 
 type RenderMode string
@@ -33,15 +36,18 @@ func RenderPreview(payload models.EmailItemPayload) (string, error) {
 		IsDailyEmail: payload.IsDailyEmail,
 		Status:       models.DeriveEmailStatus(payload.IsDailyEmail, payload.Schedule),
 	}
-	return renderEmail(context.Background(), email, nil, RenderModePreview)
+	return renderEmail(context.Background(), email, nil, "", RenderModePreview)
 }
 
 // RenderForUser renders an email for a concrete user (send-test and send pipeline).
-func RenderForUser(ctx context.Context, email *models.EmailItem, user *models.User) (string, error) {
-	return renderEmail(ctx, email, user, RenderModeSend)
+// recipientEmail is used to generate a per-recipient unsubscribe link (category: notification).
+// It may differ from user.Email (e.g. manual recipients without a user account); pass an empty
+// string only when no recipient is known (the unsubscribe link will be omitted).
+func RenderForUser(ctx context.Context, email *models.EmailItem, user *models.User, recipientEmail string) (string, error) {
+	return renderEmail(ctx, email, user, recipientEmail, RenderModeSend)
 }
 
-func renderEmail(ctx context.Context, email *models.EmailItem, user *models.User, mode RenderMode) (string, error) {
+func renderEmail(ctx context.Context, email *models.EmailItem, user *models.User, recipientEmail string, mode RenderMode) (string, error) {
 	var blocksHTML strings.Builder
 	for i, raw := range email.Blocks {
 		htmlBlock, err := renderBlock(ctx, raw, user, mode)
@@ -53,12 +59,33 @@ func renderEmail(ctx context.Context, email *models.EmailItem, user *models.User
 		blocksHTML.WriteString(htmlBlock)
 	}
 
+	profile := utils.CurrentSiteProfile()
+	appName := strings.TrimSpace(utils.GetEnv("APP_NAME", ""))
+	if appName == "" {
+		appName = "GO-APP"
+	}
+
 	data := struct {
-		Subject string
-		Body    template.HTML
+		Subject        string
+		Body           template.HTML
+		UnsubscribeURL string
+		HasUnsubscribe bool
+		PrimaryColor   string
+		AppName        string
+		Year           int
 	}{
-		Subject: html.EscapeString(strings.TrimSpace(email.Subject)),
-		Body:    template.HTML(blocksHTML.String()),
+		Subject:      html.EscapeString(strings.TrimSpace(email.Subject)),
+		Body:         template.HTML(blocksHTML.String()),
+		PrimaryColor: profile.PrimaryColor,
+		AppName:      appName,
+		Year:         time.Now().Year(),
+	}
+
+	if mode == RenderModeSend {
+		if link := buildUnsubscribeLink(recipientEmail); link != "" {
+			data.UnsubscribeURL = link
+			data.HasUnsubscribe = true
+		}
 	}
 
 	tpl, err := template.New("email").Parse(shellTemplate)
@@ -70,6 +97,26 @@ func renderEmail(ctx context.Context, email *models.EmailItem, user *models.User
 		return "", err
 	}
 	return buf.String(), nil
+}
+
+// buildUnsubscribeLink generates a category=notification unsubscribe link for the recipient.
+// Returns an empty string when prerequisites are missing (no email, no APP_URL_API, or token gen fails)
+// so that rendering never fails because of unsubscribe link issues.
+func buildUnsubscribeLink(recipientEmail string) string {
+	addr := strings.ToLower(strings.TrimSpace(recipientEmail))
+	if addr == "" {
+		return ""
+	}
+	appURL := strings.TrimSpace(utils.GetEnv("APP_URL_API", ""))
+	if appURL == "" {
+		return ""
+	}
+	token, err := utils.GenerateUnsubscribeToken(addr, models.EmailCategoryNotification)
+	if err != nil {
+		log.Printf("email_render: failed to generate unsubscribe token for %s: %v", addr, err)
+		return ""
+	}
+	return utils.GenerateUnsubscribeLink(token, appURL)
 }
 
 func renderBlock(ctx context.Context, raw json.RawMessage, user *models.User, mode RenderMode) (string, error) {
@@ -193,15 +240,32 @@ const shellTemplate = `<!DOCTYPE html>
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{{.Subject}}</title>
   </head>
-  <body style="margin:0; padding:0; font-family: Arial, Helvetica, sans-serif; background:#f8fafc;">
-    <div style="max-width:640px; margin:0 auto; padding:24px;">
-      <div style="background:#ffffff; border:1px solid #e2e8f0; border-radius:14px; padding:24px;">
-        {{.Body}}
-        <hr style="border:none; border-top:1px solid #e2e8f0; margin:24px 0;" />
-        <div style="font-size:12px; color:#64748b;">
-          You are receiving this email because you have an account with the app.
-        </div>
-      </div>
-    </div>
+  <body style="margin:0; padding:0; font-family: Arial, Helvetica, sans-serif; background:#f4f6fa; color:#000000;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#f4f6fa;">
+      <tr>
+        <td align="center" style="padding:24px 12px;">
+          <table role="presentation" width="640" cellpadding="0" cellspacing="0" border="0" style="max-width:640px; width:100%; background:#ffffff; border:1px solid #e2e8f0; border-radius:8px; box-shadow:0 1px 2px rgba(15,23,42,0.04);">
+            <tr>
+              <td style="padding:28px 28px 8px 28px; font-size:14px; line-height:1.55; color:#0f172a;">
+                {{.Body}}
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:20px 28px; text-align:center; background-color:#f8f9fa; border-top:1px solid #e2e8f0; border-bottom-left-radius:8px; border-bottom-right-radius:8px;">
+                {{if .HasUnsubscribe}}
+                <p style="margin:0 0 12px 0; font-size:12px; line-height:20px; color:#999999;">
+                  If you no longer want these emails, you can unsubscribe:
+                  <a href="{{.UnsubscribeURL}}" style="color:{{.PrimaryColor}}; text-decoration:underline;">Unsubscribe</a>
+                </p>
+                {{end}}
+                <p style="margin:0; font-size:12px; line-height:20px; color:#999999;">
+                  &copy; {{.Year}} {{.AppName}}. All rights reserved.
+                </p>
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
   </body>
 </html>`

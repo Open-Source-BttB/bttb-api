@@ -68,7 +68,7 @@ func processEmailSend(ctx context.Context, send models.EmailSend) error {
 		}
 	}
 
-	html, err := email_render.RenderForUser(ctx, email, user)
+	html, err := email_render.RenderForUser(ctx, email, user, send.ToAddress)
 	if err != nil {
 		_ = models.MarkEmailSendFailed(ctx, send.ID, err.Error(), send.Attempts)
 		return err
