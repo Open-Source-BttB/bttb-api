@@ -389,6 +389,21 @@ func DeleteEmail(ctx context.Context, id string) error {
 	return nil
 }
 
+// HasDailyEmailCampaign reports whether any email row is flagged as the daily campaign.
+// When true, the legacy default daily email should step aside: the campaign-based daily
+// (driven by the dispatcher) takes its place.
+func HasDailyEmailCampaign(ctx context.Context) (bool, error) {
+	var exists bool
+	if err := db.DB.QueryRowContext(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM emails WHERE is_daily_email = TRUE
+		)
+	`).Scan(&exists); err != nil {
+		return false, err
+	}
+	return exists, nil
+}
+
 // SetEmailAsDailyTx ensures only this email is daily. Must be called in the same tx as the update.
 func SetEmailAsDailyTx(ctx context.Context, tx *sql.Tx, emailID string) error {
 	// Demote any existing daily email.

@@ -42,11 +42,26 @@ var (
 	sendEmailJobWithTemplateFn               = SendEmailJobWithTemplate
 	listAgentsFilteredFn                     = models.ListAgentsFiltered
 	getAgentInteractionsForUserFn            = models.GetAgentInteractionsForUser
+	hasDailyEmailCampaignFn                  = models.HasDailyEmailCampaign
 )
 
 // Execute runs the daily email job: confirmed users first (daily reminder), then new candidates (new-user email until they confirm).
+//
+// Behavior: this is the *default* daily email. It is sent every day UNLESS an
+// admin email campaign is flagged as the daily one (`is_daily_email = TRUE`),
+// in which case that campaign — handled by the email dispatcher — replaces it.
 func (j DailyUserEmailJob) Execute() error {
 	log.Println("Starting daily user email job...")
+
+	hasCampaignDaily, err := hasDailyEmailCampaignFn(context.Background())
+	if err != nil {
+		log.Printf("Daily user email: failed to check for campaign-flagged daily email: %v", err)
+		return err
+	}
+	if hasCampaignDaily {
+		log.Println("Daily user email: a campaign is flagged as daily; skipping legacy default daily email.")
+		return nil
+	}
 
 	appUrlApi := utils.GetEnv("APP_URL_API", "")
 	if appUrlApi == "" {
