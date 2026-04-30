@@ -51,3 +51,18 @@ func TestNextDailyAt(t *testing.T) {
 		t.Fatalf("got %s want %s", fire2, want2)
 	}
 }
+
+func TestNextWeekdayAt_DoesNotSkipWhenOnMinuteBoundary(t *testing.T) {
+	loc, err := time.LoadLocation("UTC")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 2026-04-21 is a Tuesday (weekday=2, where Sunday=0).
+	// Simulate cron jitter where now is slightly after :00 but still the same minute.
+	now := time.Date(2026, 4, 21, 9, 0, 0, 200_000_000, time.UTC)
+	fire := nextWeekdayAt(now, loc, []int{2}, "09:00")
+	want := time.Date(2026, 4, 21, 9, 0, 0, 0, time.UTC)
+	if !fire.Equal(want) {
+		t.Fatalf("got %s want %s", fire, want)
+	}
+}

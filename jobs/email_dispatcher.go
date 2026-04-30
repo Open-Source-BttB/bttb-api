@@ -297,7 +297,9 @@ func computeNextFireUTC(nowUTC time.Time, email *models.EmailItem) (time.Time, b
 }
 
 func nextDailyAt(nowUTC time.Time, loc *time.Location, hhmm string) time.Time {
-	localNow := nowUTC.In(loc)
+	// The dispatcher runs on minute boundaries, but time.Now() includes sub-second jitter.
+	// Truncate to the minute so "09:00" doesn't get treated as "in the past" at 09:00:00.123.
+	localNow := nowUTC.In(loc).Truncate(time.Minute)
 	// Today at hhmm
 	candidate := time.Date(localNow.Year(), localNow.Month(), localNow.Day(), parseHH(hhmm), parseMM(hhmm), 0, 0, loc)
 	if candidate.Before(localNow) {
@@ -307,7 +309,8 @@ func nextDailyAt(nowUTC time.Time, loc *time.Location, hhmm string) time.Time {
 }
 
 func nextWeekdayAt(nowUTC time.Time, loc *time.Location, days []int, hhmm string) time.Time {
-	localNow := nowUTC.In(loc)
+	// See note in nextDailyAt: avoid sub-second skew.
+	localNow := nowUTC.In(loc).Truncate(time.Minute)
 	best := time.Time{}
 	for _, d := range days {
 		// Find next date with weekday d.
