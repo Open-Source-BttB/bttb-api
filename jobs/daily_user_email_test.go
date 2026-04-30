@@ -40,7 +40,7 @@ func restoreDailyUserEmailDeps() func() {
 	prevSendEmailFn := sendEmailJobWithTemplateFn
 	prevListAgentsFilteredFn := listAgentsFilteredFn
 	prevGetAgentInteractionsForUserFn := getAgentInteractionsForUserFn
-	prevHasDailyEmailCampaignFn := hasDailyEmailCampaignFn
+	prevHasActiveDailyEmailCampaignForDayFn := hasActiveDailyEmailCampaignForDayFn
 
 	return func() {
 		listUsersBatchFn = prevListUsersBatchFn
@@ -61,7 +61,7 @@ func restoreDailyUserEmailDeps() func() {
 		sendEmailJobWithTemplateFn = prevSendEmailFn
 		listAgentsFilteredFn = prevListAgentsFilteredFn
 		getAgentInteractionsForUserFn = prevGetAgentInteractionsForUserFn
-		hasDailyEmailCampaignFn = prevHasDailyEmailCampaignFn
+		hasActiveDailyEmailCampaignForDayFn = prevHasActiveDailyEmailCampaignForDayFn
 	}
 }
 
@@ -69,7 +69,7 @@ func TestDailyUserEmailJob_SurveyMonkeyAndDailyFlows(t *testing.T) {
 	t.Setenv("APP_URL_API", "https://api.test")
 	t.Cleanup(restoreDailyUserEmailDeps())
 
-	hasDailyEmailCampaignFn = func(ctx context.Context) (bool, error) { return false, nil }
+	hasActiveDailyEmailCampaignForDayFn = func(ctx context.Context, now time.Time) (bool, error) { return false, nil }
 
 	smUser := models.User{
 		ID:        "u-sm",

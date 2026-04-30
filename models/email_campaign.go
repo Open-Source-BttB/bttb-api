@@ -389,19 +389,80 @@ func DeleteEmail(ctx context.Context, id string) error {
 	return nil
 }
 
-// HasDailyEmailCampaign reports whether any email row is flagged as the daily campaign.
-// When true, the legacy default daily email should step aside: the campaign-based daily
-// (driven by the dispatcher) takes its place.
-func HasDailyEmailCampaign(ctx context.Context) (bool, error) {
-	var exists bool
-	if err := db.DB.QueryRowContext(ctx, `
-		SELECT EXISTS (
-			SELECT 1 FROM emails WHERE is_daily_email = TRUE
-		)
-	`).Scan(&exists); err != nil {
+// HasActiveDailyEmailCampaignForDay reports whether the email row flagged as daily
+// (is_daily_email = TRUE) is configured to fire on the day represented by `now` (UTC).
+//
+// Rules:
+//   - If no daily-flagged campaign exists -> false (legacy default daily should run).
+//   - If it exists but is not in an active/scheduled status -> false.
+//   - If schedule.type == "none"      -> true (fires every day at the app's default time).
+//   - If schedule.type == "recurring" -> true iff `now`'s weekday in the schedule's
+//     timezone is included in RecurringDays.
+//   - If schedule.type == "one-time"  -> true iff `now` (in scheduled tz) is the
+//     ScheduledDate.
+//
+// When false, the legacy default daily email should run as fallback.
+func HasActiveDailyEmailCampaignForDay(ctx context.Context, now time.Time) (bool, error) {
+	row := db.DB.QueryRowContext(ctx, `
+		SELECT schedule, status
+		FROM emails
+		WHERE is_daily_email = TRUE
+		LIMIT 1
+	`)
+	var scheduleRaw []byte
+	var status string
+	if err := row.Scan(&scheduleRaw, &status); err != nil {
+		if err == sql.ErrNoRows {
+			return false, nil
+		}
 		return false, err
 	}
-	return exists, nil
+
+	// Only campaigns the dispatcher would actually pick up qualify.
+	if status != string(EmailStatusActive) && status != string(EmailStatusScheduled) {
+		return false, nil
+	}
+
+	var s EmailSchedule
+	if err := json.Unmarshal(scheduleRaw, &s); err != nil {
+		return false, fmt.Errorf("unmarshal daily campaign schedule: %w", err)
+	}
+
+	return dailyCampaignFiresOnDay(s, now), nil
+}
+
+func dailyCampaignFiresOnDay(s EmailSchedule, now time.Time) bool {
+	switch s.Type {
+	case ScheduleTypeNone:
+		// Daily-flagged with no explicit schedule fires every day.
+		return true
+	case ScheduleTypeRecurring:
+		if len(s.RecurringDays) == 0 || s.RecurringTimezone == nil {
+			return false
+		}
+		loc, err := time.LoadLocation(*s.RecurringTimezone)
+		if err != nil {
+			return false
+		}
+		today := int(now.In(loc).Weekday())
+		for _, d := range s.RecurringDays {
+			if d == today {
+				return true
+			}
+		}
+		return false
+	case ScheduleTypeOneTime:
+		if s.ScheduledDate == nil || s.ScheduledTimezone == nil {
+			return false
+		}
+		loc, err := time.LoadLocation(*s.ScheduledTimezone)
+		if err != nil {
+			return false
+		}
+		return now.In(loc).Format("2006-01-02") == *s.ScheduledDate
+	default:
+		return false
+	}
 }
 
 // SetEmailAsDailyTx ensures only this email is daily. Must be called in the same tx as the update.
