@@ -10,6 +10,7 @@ import (
 	"html"
 	"html/template"
 	"log"
+	"net/url"
 	"regexp"
 	"strings"
 	"time"
@@ -48,9 +49,10 @@ func RenderForUser(ctx context.Context, email *models.EmailItem, user *models.Us
 }
 
 func renderEmail(ctx context.Context, email *models.EmailItem, user *models.User, recipientEmail string, mode RenderMode) (string, error) {
+	rs := newRenderState(user, recipientEmail)
 	var blocksHTML strings.Builder
 	for i, raw := range email.Blocks {
-		htmlBlock, err := renderBlock(ctx, raw, user, mode)
+		htmlBlock, err := renderBlock(ctx, raw, user, mode, rs)
 		if err != nil {
 			// Skip broken block but keep the email renderable.
 			blocksHTML.WriteString(fmt.Sprintf(`<div style="color:#a00;">[Block %d failed to render]</div>`, i))
@@ -119,7 +121,128 @@ func buildUnsubscribeLink(recipientEmail string) string {
 	return utils.GenerateUnsubscribeLink(token, appURL)
 }
 
-func renderBlock(ctx context.Context, raw json.RawMessage, user *models.User, mode RenderMode) (string, error) {
+// emailLinkBlock matches admin UI link blocks (extra flags optional for backward compatibility).
+type emailLinkBlock struct {
+	URL              string `json:"url"`
+	Label            string `json:"label"`
+	RenderAsButton   bool   `json:"renderAsButton"`
+}
+
+// emailAuthLinkBlock is a magic-link backed link block. The URL should be a relative
+// in-app path that will be set as ?redirect=... in the generated magic link.
+type emailAuthLinkBlock struct {
+	URL            string `json:"url"`
+	Label          string `json:"label"`
+	RenderAsButton bool   `json:"renderAsButton"`
+}
+
+func linkBlockPrimaryColor() string {
+	c := strings.TrimSpace(utils.CurrentSiteProfile().PrimaryColor)
+	if c == "" {
+		return "#2563eb"
+	}
+	return c
+}
+
+// magicRedirectPathFromURL turns a block URL into a path+query for ?redirect= (magic link).
+func magicRedirectPathFromURL(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		if strings.HasPrefix(raw, "/") {
+			return raw
+		}
+		return "/" + strings.TrimPrefix(raw, "/")
+	}
+	if u.Scheme != "" && u.Host != "" {
+		path := u.EscapedPath()
+		if path == "" {
+			path = "/"
+		}
+		if u.RawQuery != "" {
+			return path + "?" + u.RawQuery
+		}
+		return path
+	}
+	if u.Path != "" {
+		out := u.EscapedPath()
+		if u.RawQuery != "" {
+			return out + "?" + u.RawQuery
+		}
+		return out
+	}
+	if strings.HasPrefix(raw, "/") {
+		return raw
+	}
+	return "/" + strings.TrimPrefix(raw, "/")
+}
+
+func renderLinkBlock(b emailLinkBlock, mode RenderMode, rs *renderState) string {
+	urlRaw := strings.TrimSpace(b.URL)
+	label := strings.TrimSpace(b.Label)
+	if label == "" {
+		label = urlRaw
+	}
+	escLabel := html.EscapeString(label)
+
+	href := strings.TrimSpace(urlRaw)
+
+	escHref := html.EscapeString(href)
+	if b.RenderAsButton {
+		return renderLinkAsButtonHTML(escHref, escLabel)
+	}
+	pc := html.EscapeString(linkBlockPrimaryColor())
+	return `<div style="margin:12px 0;"><a href="` + escHref + `" style="color:` + pc + `; text-decoration:underline; font-weight:bold;">` + escLabel + `</a></div>`
+}
+
+func renderAuthLinkBlock(b emailAuthLinkBlock, mode RenderMode, rs *renderState) string {
+	urlRaw := strings.TrimSpace(b.URL)
+	label := strings.TrimSpace(b.Label)
+	if label == "" {
+		label = urlRaw
+	}
+	escLabel := html.EscapeString(label)
+
+	href := "#"
+	if mode == RenderModeSend {
+		if rs != nil && rs.appUrlApi != "" && rs.recipientEmailForMagicLink() != "" {
+			hash, err := rs.MagicLinkHash()
+			if err != nil {
+				log.Printf("email_render: magic link for auth-link block: %v", err)
+			} else {
+				redir := magicRedirectPathFromURL(urlRaw)
+				href = utils.GenerateMagicLinkWithRedirect(hash, rs.appUrlApi, redir)
+			}
+		} else {
+			log.Printf("email_render: auth-link block missing recipient email or APP_URL_API")
+		}
+	}
+
+	escHref := html.EscapeString(href)
+	if b.RenderAsButton {
+		return renderLinkAsButtonHTML(escHref, escLabel)
+	}
+	pc := html.EscapeString(linkBlockPrimaryColor())
+	return `<div style="margin:12px 0;"><a href="` + escHref + `" style="color:` + pc + `; text-decoration:underline; font-weight:bold;">` + escLabel + `</a></div>`
+}
+
+// renderLinkAsButtonHTML matches templates/email.go daily auth CTA: outer td padding 20px 0,
+// inner table margin 0 auto, anchor padding 15px 30px and primary fill.
+func renderLinkAsButtonHTML(escHref, escLabel string) string {
+	pc := html.EscapeString(linkBlockPrimaryColor())
+	return `<div style="margin:12px 0;">` +
+		`<table role="presentation" width="100%" border="0" cellspacing="0" cellpadding="0">` +
+		`<tr><td style="padding: 20px 0;">` +
+		`<table role="presentation" border="0" cellspacing="0" cellpadding="0" style="margin: 0 auto;">` +
+		`<tr><td style="text-align: center;">` +
+		`<a href="` + escHref + `" style="background-color: ` + pc + `; color: #ffffff; display: inline-block; padding: 15px 30px; text-decoration: none; border-radius: 5px; font-weight: bold;">` + escLabel + `</a>` +
+		`</td></tr></table></td></tr></table></div>`
+}
+
+func renderBlock(ctx context.Context, raw json.RawMessage, user *models.User, mode RenderMode, rs *renderState) (string, error) {
 	var meta struct {
 		Type string `json:"type"`
 		ID   string `json:"id"`
@@ -137,17 +260,18 @@ func renderBlock(ctx context.Context, raw json.RawMessage, user *models.User, mo
 		return `<div style="margin:12px 0; font-size:14px; line-height:1.5; color:#111;">` + nl2br(html.EscapeString(b.Content)) + `</div>`, nil
 
 	case "link":
-		var b struct {
-			URL   string `json:"url"`
-			Label string `json:"label"`
+		var b emailLinkBlock
+		if err := json.Unmarshal(raw, &b); err != nil {
+			return "", err
 		}
-		_ = json.Unmarshal(raw, &b)
-		u := html.EscapeString(strings.TrimSpace(b.URL))
-		label := html.EscapeString(strings.TrimSpace(b.Label))
-		if label == "" {
-			label = u
+		return renderLinkBlock(b, mode, rs), nil
+
+	case "auth-link":
+		var b emailAuthLinkBlock
+		if err := json.Unmarshal(raw, &b); err != nil {
+			return "", err
 		}
-		return `<div style="margin:12px 0;"><a href="` + u + `" style="color:#2563eb; text-decoration:underline;">` + label + `</a></div>`, nil
+		return renderAuthLinkBlock(b, mode, rs), nil
 
 	case "image":
 		var b struct {
@@ -173,13 +297,13 @@ func renderBlock(ctx context.Context, raw json.RawMessage, user *models.User, mo
 			TemplateKey string `json:"templateKey"`
 		}
 		_ = json.Unmarshal(raw, &b)
-		return renderPredefined(ctx, strings.TrimSpace(b.TemplateKey), user, mode), nil
+		return renderPredefined(ctx, strings.TrimSpace(b.TemplateKey), user, mode, rs), nil
 	default:
 		return "", fmt.Errorf("unknown block type: %s", meta.Type)
 	}
 }
 
-func renderPredefined(ctx context.Context, key string, user *models.User, mode RenderMode) string {
+func renderPredefined(ctx context.Context, key string, user *models.User, mode RenderMode, rs *renderState) string {
 	// Preview: always placeholder
 	if mode == RenderModePreview || user == nil {
 		label, desc := predefinedLabelAndDesc(key)
@@ -194,6 +318,12 @@ func renderPredefined(ctx context.Context, key string, user *models.User, mode R
 		return renderAIGreeting(ctx, user)
 	case "user-progress-summary":
 		return renderProgressSummary(ctx, user)
+	case "my-agents":
+		return renderMyAgents(ctx, user, rs)
+	case "interacted-agents":
+		return renderInteractedAgents(ctx, user, rs)
+	case "survey-recommendations":
+		return renderSurveyRecommendations(ctx, user, rs)
 	default:
 		label, _ := predefinedLabelAndDesc(key)
 		return `<div style="margin:12px 0; padding:12px; border:1px solid #e2e8f0; border-radius:10px; color:#0f172a;">` +
@@ -213,6 +343,12 @@ func predefinedLabelAndDesc(key string) (label string, desc string) {
 		return "Daily Inspiration", "Personalized motivational message."
 	case "workout-reminder":
 		return "Workout Reminder", "Personalized workout suggestion."
+	case "my-agents":
+		return "Your Agents", "List of agents the recipient owns, with magic-link buttons."
+	case "interacted-agents":
+		return "Agents You Interacted With", "List of agents the recipient has recently interacted with, with magic-link buttons."
+	case "survey-recommendations":
+		return "Survey Recommendations", "Personalized survey recommendation links based on the recipient's survey responses."
 	default:
 		return "[Unknown template]", key
 	}

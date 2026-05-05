@@ -116,12 +116,17 @@ func materializeRunAndRecipients(ctx context.Context, email *models.EmailItem, f
 			return err
 		}
 	case models.RecipientModeAll:
-		recipientRows, err = streamAllEligibleUsers(ctx, tx)
+		recipientRows, err = streamAllUsersForCampaigns(ctx, tx)
 		if err != nil {
 			return err
 		}
 	default:
 		return fmt.Errorf("invalid recipients.mode: %s", email.Recipients.Mode)
+	}
+
+	recipientRows, err = filterRecipientsByNotificationPreference(recipientRows)
+	if err != nil {
+		return err
 	}
 
 	if err := models.BulkInsertEmailSendsTx(ctx, tx, email.ID, fireAt, recipientRows); err != nil {
@@ -223,8 +228,50 @@ func listAddressesForEmailLists(ctx context.Context, tx *sql.Tx, emailID string)
 	return out, rows.Err()
 }
 
-func streamAllEligibleUsers(ctx context.Context, tx *sql.Tx) ([]models.EmailSendInsertRow, error) {
-	// We re-use existing helper that lists confirmed users.
+// filterRecipientsByNotificationPreference removes recipients who opted out of
+// notification emails (same rule as jobs.processConfirmedUsersBatch). Rows with
+// no UserID (manual address with no matching account) are left as-is.
+func filterRecipientsByNotificationPreference(rows []models.EmailSendInsertRow) ([]models.EmailSendInsertRow, error) {
+	if len(rows) == 0 {
+		return rows, nil
+	}
+	seen := map[string]struct{}{}
+	userIDs := make([]string, 0)
+	for _, r := range rows {
+		if r.UserID == nil {
+			continue
+		}
+		id := *r.UserID
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		userIDs = append(userIDs, id)
+	}
+	if len(userIDs) == 0 {
+		return rows, nil
+	}
+	unsubMap, err := models.LoadEmailUnsubscribedCategoryMapForUsers(userIDs)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]models.EmailSendInsertRow, 0, len(rows))
+	for _, r := range rows {
+		if r.UserID == nil {
+			out = append(out, r)
+			continue
+		}
+		if !models.UserAcceptsNotificationEmails(unsubMap, *r.UserID) {
+			continue
+		}
+		out = append(out, r)
+	}
+	return out, nil
+}
+
+func streamAllUsersForCampaigns(ctx context.Context, tx *sql.Tx) ([]models.EmailSendInsertRow, error) {
+	// Same user list as the legacy daily email (ListUsersBatch). Unsubscribe
+	// filtering is applied in filterRecipientsByNotificationPreference.
 	const batchSize = 500
 	out := []models.EmailSendInsertRow{}
 	for offset := 0; ; offset += batchSize {
@@ -235,20 +282,7 @@ func streamAllEligibleUsers(ctx context.Context, tx *sql.Tx) ([]models.EmailSend
 		if len(users) == 0 {
 			break
 		}
-		userIDs := make([]string, 0, len(users))
 		for _, u := range users {
-			userIDs = append(userIDs, u.ID)
-		}
-		unsubMap, err := models.LoadEmailUnsubscribedCategoryMapForUsers(userIDs)
-		if err != nil {
-			return nil, err
-		}
-		for _, u := range users {
-			if cats, ok := unsubMap[u.ID]; ok {
-				if _, found := cats[models.EmailCategoryNotification]; found {
-					continue
-				}
-			}
 			uid := u.ID
 			out = append(out, models.EmailSendInsertRow{UserID: &uid, ToAddress: strings.ToLower(strings.TrimSpace(u.Email))})
 		}

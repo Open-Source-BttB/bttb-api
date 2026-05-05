@@ -149,3 +149,16 @@ func LoadEmailUnsubscribedCategoryMapForUsers(userIDs []string) (map[string]map[
 	}
 	return result, nil
 }
+
+// UserAcceptsNotificationEmails reports whether we should send notification-category
+// emails to this user (legacy daily job, admin campaigns). If the user has opted out
+// of EmailCategoryNotification in unsubscribedMap, returns false. This matches
+// jobs.processConfirmedUsersBatch.
+func UserAcceptsNotificationEmails(unsubscribedMap map[string]map[string]struct{}, userID string) bool {
+	if cats, ok := unsubscribedMap[userID]; ok {
+		if _, found := cats[EmailCategoryNotification]; found {
+			return false
+		}
+	}
+	return true
+}

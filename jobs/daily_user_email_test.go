@@ -3,7 +3,6 @@ package jobs
 import (
 	"context"
 	"database/sql"
-	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -29,7 +28,6 @@ func restoreDailyUserEmailDeps() func() {
 	prevListAgentLinksFn := listSurveyAgentLinksBySurveyIDsFn
 	prevGetUserByEmailFn := getUserByEmailFn
 	prevSaveUserFn := saveUserFn
-	prevGenerateHashFn := generateHashFn
 	prevSaveEmailHashFn := saveEmailHashFn
 	prevGenerateUnsubscribeTokenFn := generateUnsubscribeTokenFn
 	prevGenerateMagicLinkFn := generateMagicLinkFn
@@ -50,7 +48,6 @@ func restoreDailyUserEmailDeps() func() {
 		listSurveyAgentLinksBySurveyIDsFn = prevListAgentLinksFn
 		getUserByEmailFn = prevGetUserByEmailFn
 		saveUserFn = prevSaveUserFn
-		generateHashFn = prevGenerateHashFn
 		saveEmailHashFn = prevSaveEmailHashFn
 		generateUnsubscribeTokenFn = prevGenerateUnsubscribeTokenFn
 		generateMagicLinkFn = prevGenerateMagicLinkFn
@@ -85,7 +82,6 @@ func TestDailyUserEmailJob_SurveyMonkeyAndDailyFlows(t *testing.T) {
 
 	var sent []sentEmail
 	savedByEmail := map[string]int{}
-	hashCounter := 0
 	newCandidatesCallCount := 0
 
 	listUsersBatchFn = func(limit int, offset int) ([]models.User, error) {
@@ -145,10 +141,6 @@ func TestDailyUserEmailJob_SurveyMonkeyAndDailyFlows(t *testing.T) {
 		return nil, sql.ErrNoRows
 	}
 	saveUserFn = func(u *models.User) error { return nil }
-	generateHashFn = func(length int) (string, error) {
-		hashCounter++
-		return fmt.Sprintf("hash-%d", hashCounter), nil
-	}
 	saveEmailHashFn = func(emailHash *models.EmailHash) error {
 		savedByEmail[strings.ToLower(strings.TrimSpace(emailHash.Email))]++
 		return nil

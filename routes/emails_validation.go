@@ -14,6 +14,12 @@ type emailPayloadValidationOptions struct {
 	SkipScheduleValidation bool
 }
 
+func blockErr(blockIndex0 int, format string, args ...any) error {
+	// UI displays blocks starting at 1; keep errors aligned.
+	prefix := fmt.Sprintf("Block %d: ", blockIndex0+1)
+	return fmt.Errorf(prefix+format, args...)
+}
+
 func validateEmailPayload(ctx context.Context, p models.EmailItemPayload, opts emailPayloadValidationOptions) error {
 	name := strings.TrimSpace(p.Name)
 	if name == "" {
@@ -67,16 +73,16 @@ func validateEmailPayload(ctx context.Context, p models.EmailItemPayload, opts e
 			ID   string `json:"id"`
 		}
 		if err := json.Unmarshal(raw, &t); err != nil {
-			return fmt.Errorf("blocks[%d] is invalid", i)
+			return blockErr(i, "is invalid")
 		}
 		if strings.TrimSpace(t.Type) == "" {
-			return fmt.Errorf("blocks[%d].type is required", i)
+			return blockErr(i, "type is required")
 		}
 		if strings.TrimSpace(t.ID) == "" {
-			return fmt.Errorf("blocks[%d].id is required", i)
+			return blockErr(i, "id is required")
 		}
 		if _, ok := seenIDs[t.ID]; ok {
-			return fmt.Errorf("blocks[%d].id must be unique", i)
+			return blockErr(i, "id must be unique")
 		}
 		seenIDs[t.ID] = struct{}{}
 
@@ -88,8 +94,27 @@ func validateEmailPayload(ctx context.Context, p models.EmailItemPayload, opts e
 			_ = json.Unmarshal(raw, &b)
 			if b.URL != "" {
 				if u, err := url.Parse(b.URL); err != nil || u.Scheme == "" || u.Host == "" {
-					return fmt.Errorf("blocks[%d].url must be an absolute URL", i)
+					return blockErr(i, "url must be an absolute URL")
 				}
+			}
+		case "auth-link":
+			var b struct {
+				URL string `json:"url"`
+			}
+			_ = json.Unmarshal(raw, &b)
+			if strings.TrimSpace(b.URL) == "" {
+				return blockErr(i, "url is required")
+			}
+			u, err := url.Parse(strings.TrimSpace(b.URL))
+			if err != nil {
+				return blockErr(i, "url is invalid")
+			}
+			// Must be relative (in-app). We store it in magic-link redirect param.
+			if u.Scheme != "" || u.Host != "" {
+				return blockErr(i, "url must be a relative URL (like /my-profile)")
+			}
+			if !strings.HasPrefix(strings.TrimSpace(b.URL), "/") {
+				return blockErr(i, "url must start with '/'")
 			}
 		case "image":
 			var b struct {
@@ -99,18 +124,18 @@ func validateEmailPayload(ctx context.Context, p models.EmailItemPayload, opts e
 			_ = json.Unmarshal(raw, &b)
 			if b.Src != "" {
 				if u, err := url.Parse(b.Src); err != nil || u.Scheme == "" || u.Host == "" {
-					return fmt.Errorf("blocks[%d].src must be an absolute URL", i)
+					return blockErr(i, "src must be an absolute URL")
 				}
 			}
 			if b.LinkURL != nil && *b.LinkURL != "" {
 				if u, err := url.Parse(*b.LinkURL); err != nil || u.Scheme == "" || u.Host == "" {
-					return fmt.Errorf("blocks[%d].linkUrl must be an absolute URL", i)
+					return blockErr(i, "linkUrl must be an absolute URL")
 				}
 			}
 		case "text", "predefined":
 			// ok (strict templateKey validation is handled at render time; unknown keys are allowed)
 		default:
-			return fmt.Errorf("blocks[%d].type is invalid", i)
+			return blockErr(i, "type %q is invalid", t.Type)
 		}
 	}
 

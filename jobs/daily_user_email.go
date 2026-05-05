@@ -3,25 +3,21 @@ package jobs
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"fmt"
 	"log"
-	"net/url"
 	"strings"
 	"time"
 
 	surveymonkey "bttb/integrations/survey-monkey"
 	smmodels "bttb/integrations/survey-monkey/models"
 	"bttb/models"
+	"bttb/services/email_links"
 	"bttb/templates"
 	"bttb/utils"
 )
 
 // DailyUserEmailJob sends daily reminder emails to all users
 type DailyUserEmailJob struct{}
-
-const acquisitionSourceSurveyMonkey = "survey_monkey"
-const recommendationsRedirectPath = "/survey-recommendations"
 
 var (
 	listUsersBatchFn                         = models.ListUsersBatch
@@ -31,7 +27,6 @@ var (
 	listSurveyAgentLinksBySurveyIDsFn        = smmodels.ListSurveyAgentLinksBySurveyIDs
 	getUserByEmailFn                         = models.GetUserByEmail
 	saveUserFn                               = func(u *models.User) error { return u.Save() }
-	generateHashFn                           = utils.GenerateHash
 	saveEmailHashFn                          = func(emailHash *models.EmailHash) error { return emailHash.Save() }
 	generateUnsubscribeTokenFn               = utils.GenerateUnsubscribeToken
 	generateMagicLinkFn                      = utils.GenerateMagicLink
@@ -127,10 +122,8 @@ func processConfirmedUsersBatch(appUrlApi string, offset, batchSize int) (sent, 
 	eligibleUsers := make([]models.User, 0, len(users))
 	eligibleEmails := make([]string, 0, len(users))
 	for _, u := range users {
-		if cats, ok := unsubscribedMap[u.ID]; ok {
-			if _, found := cats[models.EmailCategoryNotification]; found {
-				continue
-			}
+		if !models.UserAcceptsNotificationEmails(unsubscribedMap, u.ID) {
+			continue
 		}
 		eligibleUsers = append(eligibleUsers, u)
 		eligibleEmails = append(eligibleEmails, u.Email)
@@ -169,20 +162,15 @@ func sendDailyEmailForConfirmedUser(appUrlApi string, user models.User, batchSur
 
 	myAgents, interactedAgents := fetchUserAgents(user.ID)
 
-	hash, err := generateHashFn(32)
+	emailHash, err := email_links.NewMagicLinkHash(user.Email)
 	if err != nil {
 		log.Printf("Failed to generate hash for user %s: %v", user.Email, err)
 		return 0, 1
 	}
-	emailHash := models.EmailHash{
-		Email:     user.Email,
-		Hash:      hash,
-		ExpiresAt: time.Now().Add(time.Duration(templates.EXPIRATION_TIME_HOURS) * time.Hour),
-	}
-	recommendationLinks := buildRecommendationLinks(emailHash.Hash, appUrlApi, details, surveyAgentLinks)
+	recommendationLinks := email_links.BuildSurveyRecommendationLinks(emailHash.Hash, appUrlApi, details, surveyAgentLinks)
 	hadSurveyResponse := len(recommendationLinks) > 0
 	if hadSurveyResponse {
-		source := acquisitionSourceSurveyMonkey
+		source := email_links.AcquisitionSourceSurveyMonkey
 		emailHash.AcquisitionSource = &source
 		capturedAt := ""
 		if len(details) > 0 {
@@ -191,11 +179,11 @@ func sendDailyEmailForConfirmedUser(appUrlApi string, user models.User, batchSur
 				capturedAt = first.CapturedAt.UTC().Format(time.RFC3339)
 			}
 			if len(recommendationLinks) > 0 {
-				emailHash.AcquisitionMetadata = buildSurveyMonkeyAcquisitionMetadata(first.SurveyID, first.ResponseID, first.SurveyName, recommendationLinks[0].AgentID, capturedAt)
+				emailHash.AcquisitionMetadata = email_links.BuildSurveyMonkeyAcquisitionMetadata(first.SurveyID, first.ResponseID, first.SurveyName, recommendationLinks[0].AgentID, capturedAt)
 			}
 		}
 	}
-	if err := saveEmailHashFn(&emailHash); err != nil {
+	if err := saveEmailHashFn(emailHash); err != nil {
 		log.Printf("Failed to save email hash for user %s: %v", user.Email, err)
 		return 0, 1
 	}
@@ -211,8 +199,8 @@ func sendDailyEmailForConfirmedUser(appUrlApi string, user models.User, batchSur
 		templateLinks = append(templateLinks, templates.RecommendationLink{Label: link.Label, URL: link.URL})
 	}
 
-	myAgentLinks := buildAgentTemplateLinks(emailHash.Hash, appUrlApi, myAgents)
-	interactedAgentLinks := buildInteractedAgentTemplateLinks(emailHash.Hash, appUrlApi, interactedAgents)
+	myAgentLinks := email_links.BuildAgentTemplateLinks(emailHash.Hash, appUrlApi, myAgents)
+	interactedAgentLinks := email_links.BuildInteractedAgentTemplateLinks(emailHash.Hash, appUrlApi, interactedAgents)
 
 	emailData := templates.LoginEmailData{
 		Name:                 user.FirstName,
@@ -310,14 +298,6 @@ func ScheduleDailyUserEmailTest(scheduler *Scheduler) error {
 	})
 }
 
-type recommendationLinkWithAgent struct {
-	Label      string
-	URL        string
-	AgentID    string
-	SurveyID   string
-	ResponseID string
-}
-
 func uniqueSurveyIDsFromResponseGroups(groups map[string][]smmodels.SurveyResponseCandidate) []string {
 	seen := map[string]bool{}
 	ids := make([]string, 0)
@@ -334,40 +314,6 @@ func uniqueSurveyIDsFromResponseGroups(groups map[string][]smmodels.SurveyRespon
 	return ids
 }
 
-func buildRecommendationLinks(hash string, appUrlApi string, details []smmodels.SurveyResponseCandidate, surveyAgentLinks map[string][]smmodels.SurveyAgentLink) []recommendationLinkWithAgent {
-	links := make([]recommendationLinkWithAgent, 0)
-	for _, detail := range details {
-		agentLinks := surveyAgentLinks[detail.SurveyID]
-		for _, agentLink := range agentLinks {
-			label := strings.TrimSpace(agentLink.ButtonLabel)
-			if label == "" {
-				label = "View Results"
-			}
-			redirectPath := buildRecommendationsRedirectPath(agentLink.AgentID)
-			links = append(links, recommendationLinkWithAgent{
-				Label:      label,
-				URL:        generateMagicLinkWithRedirectFn(hash, appUrlApi, redirectPath),
-				AgentID:    agentLink.AgentID,
-				SurveyID:   detail.SurveyID,
-				ResponseID: detail.ResponseID,
-			})
-		}
-	}
-	return links
-}
-
-func buildRecommendationsRedirectPath(agentID string) string {
-	values := url.Values{}
-	if strings.TrimSpace(agentID) != "" {
-		values.Set("agent_id", strings.TrimSpace(agentID))
-	}
-	query := values.Encode()
-	if query == "" {
-		return recommendationsRedirectPath
-	}
-	return recommendationsRedirectPath + "?" + query
-}
-
 func ensurePendingSurveyUser(email string, details []smmodels.SurveyResponseCandidate) error {
 	email = strings.ToLower(strings.TrimSpace(email))
 	if email == "" {
@@ -379,16 +325,16 @@ func ensurePendingSurveyUser(email string, details []smmodels.SurveyResponseCand
 		return err
 	}
 
-	var acquisitionMetadata json.RawMessage
+	var acquisitionMetadata []byte
 	if len(details) > 0 {
 		first := details[0]
 		capturedAt := ""
 		if !first.CapturedAt.IsZero() {
 			capturedAt = first.CapturedAt.UTC().Format(time.RFC3339)
 		}
-		acquisitionMetadata = buildSurveyMonkeyAcquisitionMetadata(first.SurveyID, first.ResponseID, first.SurveyName, "", capturedAt)
+		acquisitionMetadata = email_links.BuildSurveyMonkeyAcquisitionMetadata(first.SurveyID, first.ResponseID, first.SurveyName, "", capturedAt)
 	}
-	source := acquisitionSourceSurveyMonkey
+	source := email_links.AcquisitionSourceSurveyMonkey
 	user := &models.User{
 		Email:               email,
 		FirstName:           "",
@@ -406,14 +352,14 @@ func sendSurveyMonkeyNewUserEmails(appUrlApi string, candidates []string, candid
 		if candidate == "" {
 			continue
 		}
-		hash, err := generateHashFn(32)
+		emailHash, err := email_links.NewMagicLinkHash(candidate)
 		if err != nil {
 			log.Printf("SurveyMonkey: failed to generate hash for %s: %v", candidate, err)
 			continue
 		}
 		normalizedEmail := strings.ToLower(strings.TrimSpace(candidate))
 		details := candidateDetails[normalizedEmail]
-		recommendationLinks := buildRecommendationLinks(hash, appUrlApi, details, surveyAgentLinks)
+		recommendationLinks := email_links.BuildSurveyRecommendationLinks(emailHash.Hash, appUrlApi, details, surveyAgentLinks)
 		if len(recommendationLinks) == 0 {
 			continue
 		}
@@ -424,15 +370,10 @@ func sendSurveyMonkeyNewUserEmails(appUrlApi string, candidates []string, candid
 			capturedAt = detail.CapturedAt.UTC().Format(time.RFC3339)
 		}
 
-		source := acquisitionSourceSurveyMonkey
-		emailHash := models.EmailHash{
-			Email:               candidate,
-			Hash:                hash,
-			ExpiresAt:           time.Now().Add(time.Duration(templates.EXPIRATION_TIME_HOURS) * time.Hour),
-			AcquisitionSource:   &source,
-			AcquisitionMetadata: buildSurveyMonkeyAcquisitionMetadata(detail.SurveyID, detail.ResponseID, detail.SurveyName, firstLink.AgentID, capturedAt),
-		}
-		if err := saveEmailHashFn(&emailHash); err != nil {
+		source := email_links.AcquisitionSourceSurveyMonkey
+		emailHash.AcquisitionSource = &source
+		emailHash.AcquisitionMetadata = email_links.BuildSurveyMonkeyAcquisitionMetadata(detail.SurveyID, detail.ResponseID, detail.SurveyName, firstLink.AgentID, capturedAt)
+		if err := saveEmailHashFn(emailHash); err != nil {
 			log.Printf("SurveyMonkey: failed to save email hash for %s: %v", candidate, err)
 			continue
 		}
@@ -484,64 +425,4 @@ func fetchUserAgents(userID string) (myAgents []models.Agent, interacted []model
 		ia = nil
 	}
 	return own, ia
-}
-
-func buildAgentRedirectPath(agentID string) string {
-	id := strings.TrimSpace(agentID)
-	if id == "" {
-		return "/agents"
-	}
-	return "/agents/" + url.PathEscape(id)
-}
-
-func buildAgentTemplateLinks(hash string, appUrlApi string, agents []models.Agent) []templates.AgentLink {
-	links := make([]templates.AgentLink, 0, len(agents))
-	for _, a := range agents {
-		redirectPath := buildAgentRedirectPath(a.ID)
-		links = append(links, templates.AgentLink{
-			Name: a.Name,
-			URL:  generateMagicLinkWithRedirectFn(hash, appUrlApi, redirectPath),
-		})
-	}
-	return links
-}
-
-func buildInteractedAgentTemplateLinks(hash string, appUrlApi string, interactions []models.AgentInteraction) []templates.AgentLink {
-	links := make([]templates.AgentLink, 0, len(interactions))
-	for _, ia := range interactions {
-		redirectPath := buildAgentRedirectPath(ia.Agent.ID)
-		links = append(links, templates.AgentLink{
-			Name: ia.Agent.Name,
-			URL:  generateMagicLinkWithRedirectFn(hash, appUrlApi, redirectPath),
-		})
-	}
-	return links
-}
-
-func buildSurveyMonkeyAcquisitionMetadata(surveyID string, responseID string, surveyName string, agentID string, capturedAt string) json.RawMessage {
-	payload := map[string]string{}
-	if strings.TrimSpace(surveyID) != "" {
-		payload["survey_id"] = strings.TrimSpace(surveyID)
-	}
-	if strings.TrimSpace(responseID) != "" {
-		payload["response_id"] = strings.TrimSpace(responseID)
-	}
-	if strings.TrimSpace(surveyName) != "" {
-		payload["survey_name"] = strings.TrimSpace(surveyName)
-	}
-	if strings.TrimSpace(agentID) != "" {
-		payload["agent_id"] = strings.TrimSpace(agentID)
-	}
-	if strings.TrimSpace(capturedAt) != "" {
-		payload["captured_at"] = strings.TrimSpace(capturedAt)
-	}
-	if len(payload) == 0 {
-		return nil
-	}
-
-	raw, err := json.Marshal(payload)
-	if err != nil {
-		return nil
-	}
-	return raw
 }
