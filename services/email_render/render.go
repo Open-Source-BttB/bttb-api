@@ -14,6 +14,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/microcosm-cc/bluemonday"
 )
 
 type RenderMode string
@@ -121,11 +123,59 @@ func buildUnsubscribeLink(recipientEmail string) string {
 	return utils.GenerateUnsubscribeLink(token, appURL)
 }
 
+var textHTMLPolicy = bluemonday.UGCPolicy()
+
+func applyEmailMacros(raw string, user *models.User, rs *renderState, mode RenderMode) string {
+	// Keep macro values safe: they will be injected into HTML content, so escape first.
+	username := ""
+	first := ""
+	last := ""
+	if mode == RenderModePreview {
+		username = "[USERNAME]"
+		first = "[FIRST NAME]"
+		last = "[LAST NAME]"
+	} else if user != nil {
+		first = strings.TrimSpace(user.FirstName)
+		last = strings.TrimSpace(user.LastName)
+		if first != "" && last != "" {
+			username = first + " " + last
+		} else if first != "" {
+			username = first
+		} else if last != "" {
+			username = last
+		} else if strings.TrimSpace(user.Email) != "" {
+			username = strings.TrimSpace(user.Email)
+		}
+	} else if rs != nil {
+		username = strings.TrimSpace(rs.recipientEmailForMagicLink())
+	}
+	// Escape to avoid turning user data into HTML.
+	username = html.EscapeString(username)
+	first = html.EscapeString(first)
+	last = html.EscapeString(last)
+
+	repl := strings.NewReplacer(
+		"{{username}}", username,
+		"{{first_name}}", first,
+		"{{last_name}}", last,
+	)
+	return repl.Replace(raw)
+}
+
+func sanitizeTextBlockHTML(raw string) string {
+	// Preserve line breaks while still allowing safe HTML tags like <h1>.
+	// Convert newlines to <br/> before sanitizing so formatting survives.
+	raw = strings.ReplaceAll(raw, "\r\n", "\n")
+	raw = strings.ReplaceAll(raw, "\r", "\n")
+	withBreaks := strings.ReplaceAll(raw, "\n", "<br/>")
+	return textHTMLPolicy.Sanitize(withBreaks)
+}
+
 // emailLinkBlock matches admin UI link blocks (extra flags optional for backward compatibility).
 type emailLinkBlock struct {
-	URL              string `json:"url"`
-	Label            string `json:"label"`
-	RenderAsButton   bool   `json:"renderAsButton"`
+	URL            string `json:"url"`
+	Label          string `json:"label"`
+	RenderAsButton bool   `json:"renderAsButton"`
 }
 
 // emailAuthLinkBlock is a magic-link backed link block. The URL should be a relative
@@ -257,7 +307,8 @@ func renderBlock(ctx context.Context, raw json.RawMessage, user *models.User, mo
 			Content string `json:"content"`
 		}
 		_ = json.Unmarshal(raw, &b)
-		return `<div style="margin:12px 0; font-size:14px; line-height:1.5; color:#111;">` + nl2br(html.EscapeString(b.Content)) + `</div>`, nil
+		withMacros := applyEmailMacros(b.Content, user, rs, mode)
+		return `<div style="margin:12px 0; font-size:14px; line-height:1.5; color:#111;">` + sanitizeTextBlockHTML(withMacros) + `</div>`, nil
 
 	case "link":
 		var b emailLinkBlock
