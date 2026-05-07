@@ -62,7 +62,7 @@ func renderAIGreeting(ctx context.Context, user *models.User) string {
 	cctx, cancel := context.WithTimeout(ctx, time.Duration(timeoutMs)*time.Millisecond)
 	defer cancel()
 
-	memories, _ := models.ListMemories(user.ID, "user", "", "", 3, 0)
+	memories, _ := models.ListMemories(user.ID, "user", "", "", 10, 0)
 	var memLines []string
 	for _, m := range memories {
 		s := strings.TrimSpace(m.Memory)
@@ -78,7 +78,7 @@ func renderAIGreeting(ctx context.Context, user *models.User) string {
 	model := utils.GetEnv("EMAIL_GREETING_MODEL", "gpt-4o-mini")
 	client := openai.NewClient(option.WithAPIKey(apiKey))
 
-	system := "You write a short, friendly greeting for an email. Keep it 1-2 sentences. No emojis. No markdown."
+	system := "Write a personal encouragement to the user that includes a verse that you think is related to them personally and encourage / ask them if they want to jump in and discuss their spiritual journey. No emojis. No markdown."
 	userMsg := fmt.Sprintf("Recipient first name: %s\nMemories:\n%s\n\nWrite the greeting text only.", name, memText)
 
 	resp, err := client.Chat.Completions.New(cctx, openai.ChatCompletionNewParams{
