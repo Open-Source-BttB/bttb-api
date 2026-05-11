@@ -89,35 +89,33 @@ func validateEmailPayload(ctx context.Context, p models.EmailItemPayload, opts e
 		switch t.Type {
 		case "link":
 			var b struct {
-				URL string `json:"url"`
-			}
-			_ = json.Unmarshal(raw, &b)
-			if b.URL != "" {
-				if u, err := url.Parse(b.URL); err != nil || u.Scheme == "" || u.Host == "" {
-					return blockErr(i, "url must be an absolute URL")
-				}
-			}
-		case "auth-link":
-			var b struct {
-				URL string `json:"url"`
+				Auth bool   `json:"auth"`
+				URL  string `json:"url"`
 			}
 			_ = json.Unmarshal(raw, &b)
 			if strings.TrimSpace(b.URL) == "" {
 				return blockErr(i, "url is required")
 			}
-			u, err := url.Parse(strings.TrimSpace(b.URL))
-			if err != nil {
-				return blockErr(i, "url is invalid")
-			}
-			// Must be relative (in-app). We store it in magic-link redirect param.
-			if u.Scheme != "" || u.Host != "" {
-				return blockErr(i, "url must be a relative URL (like /my-profile)")
-			}
-			if !strings.HasPrefix(strings.TrimSpace(b.URL), "/") {
-				return blockErr(i, "url must start with '/'")
+			if b.Auth {
+				u, err := url.Parse(strings.TrimSpace(b.URL))
+				if err != nil {
+					return blockErr(i, "url is invalid")
+				}
+				// Must be relative (in-app). We store it in magic-link redirect param.
+				if u.Scheme != "" || u.Host != "" {
+					return blockErr(i, "url must be a relative URL (like /my-profile) when auth is true")
+				}
+				if !strings.HasPrefix(strings.TrimSpace(b.URL), "/") {
+					return blockErr(i, "url must start with '/' when auth is true")
+				}
+			} else {
+				if u, err := url.Parse(b.URL); err != nil || u.Scheme == "" || u.Host == "" {
+					return blockErr(i, "url must be an absolute URL")
+				}
 			}
 		case "image":
 			var b struct {
+				Auth    bool    `json:"auth"`
 				Src     string  `json:"src"`
 				LinkURL *string `json:"linkUrl"`
 			}
@@ -127,9 +125,23 @@ func validateEmailPayload(ctx context.Context, p models.EmailItemPayload, opts e
 					return blockErr(i, "src must be an absolute URL")
 				}
 			}
-			if b.LinkURL != nil && *b.LinkURL != "" {
-				if u, err := url.Parse(*b.LinkURL); err != nil || u.Scheme == "" || u.Host == "" {
-					return blockErr(i, "linkUrl must be an absolute URL")
+			if b.LinkURL != nil && strings.TrimSpace(*b.LinkURL) != "" {
+				rawURL := strings.TrimSpace(*b.LinkURL)
+				if b.Auth {
+					u, err := url.Parse(rawURL)
+					if err != nil {
+						return blockErr(i, "link-through is invalid")
+					}
+					if u.Scheme != "" || u.Host != "" {
+						return blockErr(i, "link-through must be a relative URL (like /my-profile) when auth is true")
+					}
+					if !strings.HasPrefix(rawURL, "/") {
+						return blockErr(i, "link-through must start with '/' when auth is true")
+					}
+				} else {
+					if u, err := url.Parse(rawURL); err != nil || u.Scheme == "" || u.Host == "" {
+						return blockErr(i, "link-through must be an absolute URL")
+					}
 				}
 			}
 		case "text", "predefined":

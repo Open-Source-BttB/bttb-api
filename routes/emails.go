@@ -229,7 +229,9 @@ func sendEmailTest(c *gin.Context) {
 		return
 	}
 
-	rendered, err := email_render.RenderForUser(c.Request.Context(), email, u, u.Email)
+	rendered, err := email_render.RenderForUserWithOptions(c.Request.Context(), email, u, u.Email, email_render.RenderOptions{
+		DisableCache: true,
+	})
 	if err != nil {
 		c.AbortWithError(http.StatusInternalServerError, err)
 		return

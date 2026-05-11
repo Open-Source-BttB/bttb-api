@@ -23,6 +23,7 @@ type renderState struct {
 	user           *models.User
 	recipientEmail string // used for magic links when user is nil (e.g. manual campaign recipients)
 	appUrlApi      string
+	disableCache   bool
 
 	hashOnce sync.Once
 	emailHash *models.EmailHash
@@ -41,11 +42,12 @@ type renderState struct {
 	surveyErr        error
 }
 
-func newRenderState(user *models.User, recipientEmail string) *renderState {
+func newRenderState(user *models.User, recipientEmail string, opts RenderOptions) *renderState {
 	return &renderState{
 		user:           user,
 		recipientEmail: strings.TrimSpace(recipientEmail),
 		appUrlApi:      strings.TrimSpace(utils.GetEnv("APP_URL_API", "")),
+		disableCache:   opts.DisableCache,
 	}
 }
 

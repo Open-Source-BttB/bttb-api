@@ -23,7 +23,7 @@ func TestRenderPreview_DoesNotError(t *testing.T) {
 		},
 		Blocks: []models.EmailBlock{
 			[]byte(`{"type":"text","id":"b1","content":"Hi"}`),
-			[]byte(`{"type":"predefined","id":"b2","templateKey":"ai-personalized-greeting"}`),
+			[]byte(`{"type":"predefined","id":"b2","templateKey":"` + TemplateKeyAIPersonalizedGreeting + `"}`),
 		},
 		Schedule: models.EmailSchedule{Type: models.ScheduleTypeNone},
 	}
