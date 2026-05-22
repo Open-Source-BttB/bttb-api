@@ -65,9 +65,9 @@ func scheduleTestJobs(scheduler *jobs.Scheduler) {
 	log.Println("Background: test jobs available (uncomment in scheduleTestJobs to run one); restart server after change.")
 
 	// Uncomment one (or more) of the lines below to run that job on its test schedule (e.g. once in ~1 min). Restart server after changing.
-	if err := jobs.ScheduleDailyUserEmailTest(scheduler); err != nil {
-		log.Printf("Failed to schedule daily user email test job: %v", err)
-	}
+	// if err := jobs.ScheduleDailyUserEmailTest(scheduler); err != nil {
+	// 	log.Printf("Failed to schedule daily user email test job: %v", err)
+	// }
 	// if err := jobs.ScheduleDailyUserReportCSVEmailTest(scheduler); err != nil {
 	// 	log.Printf("Failed to schedule daily user report CSV email test job: %v", err)
 	// }
