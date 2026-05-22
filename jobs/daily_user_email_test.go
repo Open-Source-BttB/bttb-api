@@ -35,7 +35,7 @@ func restoreDailyUserEmailDeps() func() {
 	prevGenerateUnsubscribeLinkFn := generateUnsubscribeLinkFn
 	prevGetDailyTemplateFn := getDailyAuthEmailTemplateFn
 	prevGetNewUserTemplateFn := getNewUserEmailTemplateFn
-	prevSendEmailFn := sendEmailJobWithTemplateFn
+	prevSendTrackedInternalEmailFn := sendTrackedInternalEmailFn
 	prevListAgentsFilteredFn := listAgentsFilteredFn
 	prevGetAgentInteractionsForUserFn := getAgentInteractionsForUserFn
 	prevHasActiveDailyEmailCampaignForDayFn := hasActiveDailyEmailCampaignForDayFn
@@ -55,7 +55,7 @@ func restoreDailyUserEmailDeps() func() {
 		generateUnsubscribeLinkFn = prevGenerateUnsubscribeLinkFn
 		getDailyAuthEmailTemplateFn = prevGetDailyTemplateFn
 		getNewUserEmailTemplateFn = prevGetNewUserTemplateFn
-		sendEmailJobWithTemplateFn = prevSendEmailFn
+		sendTrackedInternalEmailFn = prevSendTrackedInternalEmailFn
 		listAgentsFilteredFn = prevListAgentsFilteredFn
 		getAgentInteractionsForUserFn = prevGetAgentInteractionsForUserFn
 		hasActiveDailyEmailCampaignForDayFn = prevHasActiveDailyEmailCampaignForDayFn
@@ -173,13 +173,14 @@ func TestDailyUserEmailJob_SurveyMonkeyAndDailyFlows(t *testing.T) {
 	getNewUserEmailTemplateFn = func(data surveymonkey.NewUserEmailData) (string, string, error) {
 		return "new-user-html", "new-user-template", nil
 	}
-	sendEmailJobWithTemplateFn = func(to string, subject string, textContent string, htmlContent string) {
+	sendTrackedInternalEmailFn = func(ctx context.Context, internalEmailName string, subject string, userID *string, to string, textContent string, htmlContent string) error {
 		sent = append(sent, sentEmail{
 			to:      strings.ToLower(strings.TrimSpace(to)),
 			subject: subject,
 			text:    textContent,
 			html:    htmlContent,
 		})
+		return nil
 	}
 	listAgentsFilteredFn = func(userID string, includeStock, includeMarketplace, includeMine, includeUnassigned bool, limit int) ([]models.Agent, error) {
 		if userID == "u-sm" {

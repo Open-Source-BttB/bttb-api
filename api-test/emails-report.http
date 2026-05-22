@@ -1,0 +1,132 @@
+### Email campaign reports (super-admin)
+# Prerequisites:
+# 1. Set `host` in your HTTP client env (e.g. http://localhost:8001).
+# 2. Run api-test/auth.http first so session cookies are set.
+# 3. Authenticated user must be super-admin or developer (403 otherwise).
+#
+# Query params (all report routes):
+#   from, to  — RFC3339 UTC window (default: last 30 days through now)
+#   runId     — optional; scopes from/to to that schedule run's fire_at
+#
+# Recipients route only:
+#   page      — default 1
+#   filter    — opened | clicked | bounced | complained | notopened
+#   search    — substring match on to_address (case-insensitive)
+
+### List campaigns (internal _system:* rows are hidden)
+# @name listEmails
+GET {{host}}/emails
+
+###
+# Run listEmails first. If the list is empty, use createReportTestEmail below instead.
+@emailId = {{listEmails.response.body.0.id}}
+
+### Optional: create a throwaway campaign when the list is empty
+# @name createReportTestEmail
+POST {{host}}/emails
+Content-Type: application/json
+
+{
+  "name": "Report API test",
+  "subject": "Report API test",
+  "recipients": {
+    "mode": "manual",
+    "emails": ["m@m.m"]
+  },
+  "blocks": [
+    {
+      "type": "text",
+      "id": "b1",
+      "content": "Hello from report test."
+    },
+    {
+      "type": "link",
+      "id": "b2",
+      "url": "https://example.com",
+      "label": "Example"
+    }
+  ],
+  "schedule": { "type": "none" },
+  "isDailyEmail": false
+}
+
+###
+# Uncomment to use the campaign created above instead of listEmails.
+# @emailId = {{createReportTestEmail.response.body.id}}
+
+### Optional: enqueue sends so report metrics have data
+POST {{host}}/emails/{{emailId}}/send-now
+
+### GET /emails/:id/report — campaign summary (default 30-day window)
+# @name campaignReport
+GET {{host}}/emails/{{emailId}}/report
+
+### GET /emails/:id/report — custom window
+GET {{host}}/emails/{{emailId}}/report?from=2026-01-01T00:00:00Z&to=2026-12-31T23:59:59Z
+
+### GET /emails/:id/report/runs — per dispatcher run
+# @name listRuns
+GET {{host}}/emails/{{emailId}}/report/runs
+
+###
+# Scope report to a single run (set runId from listRuns response).
+@runId = {{listRuns.response.body.0.runId}}
+
+### GET /emails/:id/report — scoped by runId
+GET {{host}}/emails/{{emailId}}/report?runId={{runId}}
+
+### GET /emails/:id/report/runs — same run window
+GET {{host}}/emails/{{emailId}}/report/runs?runId={{runId}}
+
+### GET /emails/:id/report/recipients — all recipients (page 1)
+GET {{host}}/emails/{{emailId}}/report/recipients
+
+### GET /emails/:id/report/recipients — filter + pagination
+GET {{host}}/emails/{{emailId}}/report/recipients?filter=opened&page=1
+
+### GET /emails/:id/report/recipients — search by email
+GET {{host}}/emails/{{emailId}}/report/recipients?search=user@example.com
+
+### GET /emails/:id/report/recipients — search + filter + run
+GET {{host}}/emails/{{emailId}}/report/recipients?runId={{runId}}&filter=clicked&search=example&page=1
+
+### GET /emails/:id/report/recipients — scoped by runId
+GET {{host}}/emails/{{emailId}}/report/recipients?runId={{runId}}&filter=notopened
+
+### GET /emails/:id/report/links — per-link click stats
+GET {{host}}/emails/{{emailId}}/report/links
+
+### GET /emails/:id/report/links — scoped by runId
+GET {{host}}/emails/{{emailId}}/report/links?runId={{runId}}
+
+### GET /emails/:id/report/recipients/:sendId/links — per-recipient link detail
+# Set sendId from a recipients response.
+# @name recipientLinks
+# @sendId = {{listRecipients.response.body.0.emailSendId}}
+# GET {{host}}/emails/{{emailId}}/report/recipients/{{sendId}}/links
+
+### GET /emails/:id/report.csv — recipient export
+GET {{host}}/emails/{{emailId}}/report.csv
+
+### GET /emails/:id/report.csv — custom window
+GET {{host}}/emails/{{emailId}}/report.csv?from=2026-01-01T00:00:00Z&to=2026-12-31T23:59:59Z
+
+### --- Error cases ---
+
+### 404 — unknown campaign id (GetCampaignReport checks email exists)
+GET {{host}}/emails/00000000-0000-0000-0000-000000000000/report
+
+### 400 — invalid from
+GET {{host}}/emails/{{emailId}}/report?from=not-a-date
+
+### 400 — invalid runId
+GET {{host}}/emails/{{emailId}}/report?runId=not-a-number
+
+### 400 — run not found for this campaign
+GET {{host}}/emails/{{emailId}}/report?runId=999999999
+
+### Legacy daily email reports
+# Internal rows (_system:legacy-daily-reminder) are not in GET /emails.
+# Copy the UUID from: SELECT id, name FROM emails WHERE name LIKE '_system:%';
+# @emailId = PASTE_INTERNAL_EMAIL_UUID_HERE
+# GET {{host}}/emails/{{emailId}}/report

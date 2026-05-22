@@ -64,7 +64,7 @@ migrate -path db/migrations -database "postgres://..." down 1
 go run db/migrate/main.go -up
 
 # Down one step
-go run db/migrate/main.go -down
+ 
 
 # Custom path (optional)
 go run db/migrate/main.go -up -path file://db/migrations
@@ -134,6 +134,29 @@ Set `MAIL_DRIVER=ses` to send via AWS SES. The SDK uses instance role credential
 
 - `MAIL_FROM_ADDRESS` (verified in SES)
 - Optional region overrides: `MAIL_AWS_REGION` or `AWS_REGION`
+
+### Email Reporting
+
+The email system supports per-recipient tracking and admin reporting for campaigns and the legacy daily email flow.
+
+Key runtime pieces:
+
+- `GET /p/o/:token` serves the open-tracking pixel
+- `GET /p/c/:token/:linkId` resolves tracked click redirects
+- `POST /integrations/aws-ses/events` ingests SES delivery/bounce/complaint events via SNS
+- `GET /emails/:id/report*` exposes super-admin reporting endpoints
+
+Required / recommended env vars:
+
+- `MAIL_AWS_CONFIG_SET` for SES event publishing
+- `AWS_SNS_TOPIC_ARN` to optionally validate the SNS topic source
+- `SES_TRACKING_BASE_URL` to override the public tracking host (defaults to `APP_URL_API`)
+- `EMAIL_EVENT_BUFFER_SIZE` to size the in-process event buffer
+- `EMAIL_EVENT_FLUSH_INTERVAL_MS` to control batch flush cadence
+- `EMAIL_EVENT_FLUSH_THRESHOLD` to flush early when batches get large
+- `EMAIL_TRACKING_LRU_SIZE` to size the hot lookup caches for pixel/click routes
+
+The event ingest path is asynchronous by design: pixel/click/SNS handlers enqueue lightweight events and return immediately, while a background flusher batches inserts into `email_events` and conditional first-seen updates into `email_sends`.
 
 ### Audio Transcription (SSE)
 

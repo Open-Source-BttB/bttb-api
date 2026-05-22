@@ -1,6 +1,9 @@
 package routes
 
 import (
+	emailreportevents "bttb/integrations/email-reports/events"
+	emailreporthandlers "bttb/integrations/email-reports/handlers"
+	emailreporttracking "bttb/integrations/email-reports/tracking"
 	"bttb/integrations/survey-monkey/handlers"
 	"bttb/middlewares"
 	"bttb/models"
@@ -35,6 +38,9 @@ func RegisterRoutes(server *gin.Engine) {
 	// Email unsubscribe
 	server.GET("/unsubscribe", unsubscribeGetHandler)
 	server.POST("/unsubscribe", unsubscribePostHandler)
+	server.GET("/p/o/:token", emailreporttracking.OpenPixelHandler)
+	server.GET("/p/c/:token/:linkId", emailreporttracking.ClickRedirectHandler)
+	server.POST("/integrations/aws-ses/events", emailreportevents.SNSWebhookHandler)
 
 	// Health check
 	server.GET("/health", checkHealth)
@@ -189,6 +195,12 @@ func RegisterRoutes(server *gin.Engine) {
 	superAdmin.POST("/emails/:id/send-now", sendEmailNow)
 	superAdmin.POST("/emails/preview", previewEmail)
 	superAdmin.POST("/emails/images", uploadEmailImage)
+	superAdmin.GET("/emails/:id/report", emailreporthandlers.GetCampaignReport)
+	superAdmin.GET("/emails/:id/report/runs", emailreporthandlers.ListRunReports)
+	superAdmin.GET("/emails/:id/report/recipients", emailreporthandlers.ListRecipientStats)
+	superAdmin.GET("/emails/:id/report/links", emailreporthandlers.ListLinkStats)
+	superAdmin.GET("/emails/:id/report/recipients/:sendId/links", emailreporthandlers.ListRecipientLinkStats)
+	superAdmin.GET("/emails/:id/report.csv", emailreporthandlers.DownloadRecipientCSV)
 
 	// Email recipient lists (reusable audiences)
 	superAdmin.GET("/email-lists", listEmailLists)

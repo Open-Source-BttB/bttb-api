@@ -35,6 +35,7 @@ var (
 	getDailyAuthEmailTemplateFn              = templates.GetDailyAuthEmailTemplate
 	getNewUserEmailTemplateFn                = surveymonkey.GetNewUserEmailTemplate
 	sendEmailJobWithTemplateFn               = SendEmailJobWithTemplate
+	sendTrackedInternalEmailFn               = sendTrackedInternalEmail
 	listAgentsFilteredFn                     = models.ListAgentsFiltered
 	getAgentInteractionsForUserFn            = models.GetAgentInteractionsForUser
 	hasActiveDailyEmailCampaignForDayFn      = models.HasActiveDailyEmailCampaignForDay
@@ -221,7 +222,10 @@ func sendDailyEmailForConfirmedUser(appUrlApi string, user models.User, batchSur
 	if subject == "" {
 		subject = "Daily Reminder - Please check your account"
 	}
-	sendEmailJobWithTemplateFn(user.Email, subject, textContent, htmlContent)
+	if err := sendTrackedInternalEmailFn(context.Background(), models.InternalEmailNameLegacyDailyReminder, subject, &user.ID, user.Email, textContent, htmlContent); err != nil {
+		log.Printf("Failed to send tracked legacy daily email to %s: %v", user.Email, err)
+		return 0, 1
+	}
 	return 1, 0
 }
 
@@ -401,7 +405,10 @@ func sendSurveyMonkeyNewUserEmails(appUrlApi string, candidates []string, candid
 			continue
 		}
 		subject := "Survey Results Analysis"
-		sendEmailJobWithTemplateFn(candidate, subject, textContent, htmlContent)
+		if err := sendTrackedInternalEmailFn(context.Background(), models.InternalEmailNameLegacySurveyMonkeyNewCandidates, subject, nil, candidate, textContent, htmlContent); err != nil {
+			log.Printf("SurveyMonkey: failed to send tracked email for %s: %v", candidate, err)
+			continue
+		}
 		sentCount++
 	}
 	return sentCount

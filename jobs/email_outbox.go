@@ -1,11 +1,15 @@
 package jobs
 
 import (
+	"bttb/db"
 	"bttb/models"
 	"bttb/services/email_render"
+	"bttb/services/email_tracking"
 	"bttb/utils"
 	"context"
+	"fmt"
 	"log"
+	"strings"
 	"sync"
 )
 
@@ -74,14 +78,65 @@ func processEmailSend(ctx context.Context, send models.EmailSend) error {
 		return err
 	}
 
+	trackingBaseURL := strings.TrimSpace(utils.GetEnv("SES_TRACKING_BASE_URL", ""))
+	if trackingBaseURL == "" {
+		trackingBaseURL = strings.TrimSpace(utils.GetEnv("APP_URL_API", ""))
+	}
+	if trackingBaseURL == "" {
+		err := fmt.Errorf("missing tracking base URL")
+		_ = models.MarkEmailSendFailed(ctx, send.ID, err.Error(), send.Attempts)
+		return err
+	}
+
+	trackedHTML, trackedLinks, err := email_tracking.InjectTracking(html, send.TrackingToken, trackingBaseURL, email_tracking.Options{
+		ExcludePrefixes: []string{"mailto:", "tel:"},
+		ExcludeContains: []string{"/unsubscribe"},
+	})
+	if err != nil {
+		_ = models.MarkEmailSendFailed(ctx, send.ID, err.Error(), send.Attempts)
+		return err
+	}
+
+	if len(trackedLinks) > 0 {
+		tx, err := db.DB.BeginTx(ctx, nil)
+		if err != nil {
+			_ = models.MarkEmailSendFailed(ctx, send.ID, err.Error(), send.Attempts)
+			return err
+		}
+		defer func() { _ = tx.Rollback() }()
+
+		if err := email_tracking.PersistLinks(ctx, tx, send.ID, send.TrackingToken, send.EmailID, trackedLinks); err != nil {
+			_ = models.MarkEmailSendFailed(ctx, send.ID, err.Error(), send.Attempts)
+			return err
+		}
+		if err := tx.Commit(); err != nil {
+			_ = models.MarkEmailSendFailed(ctx, send.ID, err.Error(), send.Attempts)
+			return err
+		}
+	}
+
 	subject := email.Subject
 	if subject == "" {
 		subject = "Notification"
 	}
 
 	text := email_render.StripToText(html)
-	SendEmailJobWithTemplate(send.ToAddress, subject, text, html)
-	// We currently don't surface provider_id from jobs.SendEmail; mark succeeded optimistically.
-	_ = models.MarkEmailSendSucceeded(ctx, send.ID, nil)
+	configSet := strings.TrimSpace(utils.GetEnv("MAIL_AWS_CONFIG_SET", ""))
+	headers := map[string]string{
+		email_tracking.EmailSendIDHeader: fmt.Sprintf("%d", send.ID),
+	}
+	messageID, err := SendEmail(EmailJob{
+		To:                   send.ToAddress,
+		Subject:              subject,
+		TextContent:          text,
+		HTMLContent:          trackedHTML,
+		ConfigurationSetName: configSet,
+		Headers:              headers,
+	})
+	if err != nil {
+		_ = models.MarkEmailSendFailed(ctx, send.ID, err.Error(), send.Attempts)
+		return err
+	}
+	_ = models.MarkEmailSendSucceeded(ctx, send.ID, &messageID)
 	return nil
 }

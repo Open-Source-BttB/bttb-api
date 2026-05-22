@@ -1,6 +1,8 @@
 package routes
 
 import (
+	"bttb/integrations/email-reports/ingest"
+	"context"
 	"log"
 	"os"
 
@@ -11,6 +13,10 @@ import (
 // and registers production jobs. Test jobs are registered separately and only in dev.
 func InitBackgroundServices() {
 	go jobs.ProcessJobs()
+	ingest.StartDefault()
+	if err := jobs.InitTrackedInternalEmails(context.Background()); err != nil {
+		log.Printf("Background: failed to seed internal tracked emails: %v", err)
+	}
 
 	jobs.InitScheduler()
 	scheduler := jobs.GetScheduler()
@@ -59,9 +65,9 @@ func scheduleTestJobs(scheduler *jobs.Scheduler) {
 	log.Println("Background: test jobs available (uncomment in scheduleTestJobs to run one); restart server after change.")
 
 	// Uncomment one (or more) of the lines below to run that job on its test schedule (e.g. once in ~1 min). Restart server after changing.
-	// if err := jobs.ScheduleDailyUserEmailTest(scheduler); err != nil {
-	// 	log.Printf("Failed to schedule daily user email test job: %v", err)
-	// }
+	if err := jobs.ScheduleDailyUserEmailTest(scheduler); err != nil {
+		log.Printf("Failed to schedule daily user email test job: %v", err)
+	}
 	// if err := jobs.ScheduleDailyUserReportCSVEmailTest(scheduler); err != nil {
 	// 	log.Printf("Failed to schedule daily user report CSV email test job: %v", err)
 	// }

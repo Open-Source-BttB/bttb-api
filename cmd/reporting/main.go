@@ -108,7 +108,7 @@ func main() {
 		)
 
 		for _, email := range recipientList {
-			jobs.SendEmail(jobs.EmailJob{
+			_, _ = jobs.SendEmail(jobs.EmailJob{
 				To:          email,
 				Subject:     subject,
 				TextContent: body,

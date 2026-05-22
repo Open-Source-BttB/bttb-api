@@ -95,7 +95,10 @@ func materializeRunAndRecipients(ctx context.Context, email *models.EmailItem, f
 		return err
 	}
 
-	var recipientRows []models.EmailSendInsertRow
+	var (
+		recipientRows   []models.EmailSendInsertRow
+		recipientsCount int
+	)
 	switch email.Recipients.Mode {
 	case models.RecipientModeManual:
 		emails, err := models.ListManualRecipientsForEmail(ctx, email.ID)
@@ -106,6 +109,11 @@ func materializeRunAndRecipients(ctx context.Context, email *models.EmailItem, f
 		if err != nil {
 			return err
 		}
+		recipientRows, err = filterRecipientsByNotificationPreference(recipientRows)
+		if err != nil {
+			return err
+		}
+		recipientsCount = len(recipientRows)
 	case models.RecipientModeList:
 		addrs, err := listAddressesForEmailLists(ctx, tx, email.ID)
 		if err != nil {
@@ -115,8 +123,13 @@ func materializeRunAndRecipients(ctx context.Context, email *models.EmailItem, f
 		if err != nil {
 			return err
 		}
+		recipientRows, err = filterRecipientsByNotificationPreference(recipientRows)
+		if err != nil {
+			return err
+		}
+		recipientsCount = len(recipientRows)
 	case models.RecipientModeAll:
-		recipientRows, err = streamAllUsersForCampaigns(ctx, tx)
+		recipientsCount, err = materializeAllUsersRecipients(ctx, tx, email.ID, fireAt)
 		if err != nil {
 			return err
 		}
@@ -124,13 +137,10 @@ func materializeRunAndRecipients(ctx context.Context, email *models.EmailItem, f
 		return fmt.Errorf("invalid recipients.mode: %s", email.Recipients.Mode)
 	}
 
-	recipientRows, err = filterRecipientsByNotificationPreference(recipientRows)
-	if err != nil {
-		return err
-	}
-
-	if err := models.BulkInsertEmailSendsTx(ctx, tx, email.ID, fireAt, recipientRows); err != nil {
-		return err
+	if len(recipientRows) > 0 {
+		if err := models.BulkInsertEmailSendsTx(ctx, tx, email.ID, fireAt, recipientRows); err != nil {
+			return err
+		}
 	}
 
 	// Update run counts
@@ -138,7 +148,7 @@ func materializeRunAndRecipients(ctx context.Context, email *models.EmailItem, f
 		UPDATE email_schedule_runs
 		SET recipients_count = $3
 		WHERE email_id = $1 AND fire_at = $2
-	`, email.ID, fireAt, len(recipientRows)); err != nil {
+	`, email.ID, fireAt, recipientsCount); err != nil {
 		return err
 	}
 
@@ -162,6 +172,44 @@ func materializeRunAndRecipients(ctx context.Context, email *models.EmailItem, f
 	}
 
 	return tx.Commit()
+}
+
+func materializeAllUsersRecipients(ctx context.Context, tx *sql.Tx, emailID string, fireAt time.Time) (int, error) {
+	const batchSize = 500
+	total := 0
+
+	for offset := 0; ; offset += batchSize {
+		users, err := models.ListUsersBatch(batchSize, offset)
+		if err != nil {
+			return 0, err
+		}
+		if len(users) == 0 {
+			break
+		}
+
+		recipientRows := make([]models.EmailSendInsertRow, 0, len(users))
+		for _, u := range users {
+			uid := u.ID
+			recipientRows = append(recipientRows, models.EmailSendInsertRow{
+				UserID:    &uid,
+				ToAddress: strings.ToLower(strings.TrimSpace(u.Email)),
+			})
+		}
+
+		recipientRows, err = filterRecipientsByNotificationPreference(recipientRows)
+		if err != nil {
+			return 0, err
+		}
+		if len(recipientRows) == 0 {
+			continue
+		}
+		if err := models.BulkInsertEmailSendsTx(ctx, tx, emailID, fireAt, recipientRows); err != nil {
+			return 0, err
+		}
+		total += len(recipientRows)
+	}
+
+	return total, nil
 }
 
 func resolveAddressesToUsers(ctx context.Context, tx *sql.Tx, emails []string) ([]models.EmailSendInsertRow, error) {

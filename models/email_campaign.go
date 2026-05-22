@@ -133,6 +133,7 @@ func ListEmails(ctx context.Context) ([]EmailItem, error) {
 			COALESCE(u.email, e.created_by_user_id::text) AS created_by
 		FROM emails e
 		LEFT JOIN users u ON u.id = e.created_by_user_id
+		WHERE e.internal = FALSE
 		ORDER BY e.updated_at DESC
 	`)
 	if err != nil {
