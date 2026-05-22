@@ -15,8 +15,10 @@ import (
 	"encoding/pem"
 	"errors"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -41,6 +43,7 @@ type snsEnvelope struct {
 
 type sesMessage struct {
 	NotificationType string `json:"notificationType"`
+	EventType        string `json:"eventType"`
 	Mail             struct {
 		Timestamp   time.Time `json:"timestamp"`
 		MessageID   string    `json:"messageId"`
@@ -91,54 +94,125 @@ var (
 
 func SNSWebhookHandler(c *gin.Context) {
 	if ingest.ShouldThrottle() {
+		log.Printf("sns webhook: throttled")
 		c.Status(http.StatusServiceUnavailable)
 		return
 	}
 
-	var envelope snsEnvelope
-	if err := c.ShouldBindJSON(&envelope); err != nil {
+	body, err := io.ReadAll(c.Request.Body)
+	if err != nil {
+		log.Printf("sns webhook: read body failed: %v", err)
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid sns payload"})
 		return
 	}
+	c.Request.Body = io.NopCloser(bytes.NewReader(body))
+
+	var envelope snsEnvelope
+	if err := json.Unmarshal(body, &envelope); err != nil {
+		log.Printf("sns webhook: json unmarshal failed: %v bodyPreview=%q", err, truncateForLog(string(body), 400))
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid sns payload"})
+		return
+	}
+
+	log.Printf(
+		"sns webhook: received type=%q topicArn=%q messageId=%q subject=%q messageLen=%d",
+		envelope.Type,
+		envelope.TopicArn,
+		envelope.MessageID,
+		envelope.Subject,
+		len(envelope.Message),
+	)
+
 	if err := verifyEnvelope(envelope); err != nil {
+		log.Printf("sns webhook: signature verify failed type=%q messageId=%q err=%v", envelope.Type, envelope.MessageID, err)
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid sns signature"})
 		return
 	}
 
 	switch strings.TrimSpace(envelope.Type) {
 	case "SubscriptionConfirmation":
+		log.Printf("sns webhook: subscription confirmation messageId=%q subscribeURL=%q", envelope.MessageID, envelope.SubscribeURL)
 		if err := confirmSubscription(envelope.SubscribeURL); err != nil {
+			log.Printf("sns webhook: subscription confirm failed messageId=%q err=%v", envelope.MessageID, err)
 			c.AbortWithError(http.StatusBadGateway, err)
 			return
 		}
+		log.Printf("sns webhook: subscription confirmed messageId=%q", envelope.MessageID)
 		c.Status(http.StatusOK)
 		return
 	case "Notification":
 		if err := handleSESNotification(c.Request.Context(), envelope); err != nil {
+			log.Printf("sns webhook: ses notification failed messageId=%q err=%v", envelope.MessageID, err)
 			c.AbortWithError(http.StatusBadGateway, err)
 			return
 		}
 		c.Status(http.StatusOK)
 		return
 	case "UnsubscribeConfirmation":
+		log.Printf("sns webhook: unsubscribe confirmation messageId=%q", envelope.MessageID)
 		c.Status(http.StatusOK)
 		return
 	default:
+		log.Printf("sns webhook: unsupported envelope type=%q messageId=%q", envelope.Type, envelope.MessageID)
 		c.JSON(http.StatusBadRequest, gin.H{"error": "unsupported sns message type"})
 	}
 }
 
 func handleSESNotification(ctx context.Context, envelope snsEnvelope) error {
+	rawPayload := []byte(envelope.Message)
+	peek := peekSESMessage(rawPayload)
+
 	var message sesMessage
-	if err := json.Unmarshal([]byte(envelope.Message), &message); err != nil {
+	if err := json.Unmarshal(rawPayload, &message); err != nil {
+		log.Printf("sns ses: unmarshal failed messageId=%q err=%v preview=%q", envelope.MessageID, err, truncateForLog(string(rawPayload), 400))
 		return err
 	}
 
-	rawPayload := []byte(envelope.Message)
+	eventKind := strings.TrimSpace(message.NotificationType)
+	if eventKind == "" {
+		eventKind = strings.TrimSpace(message.EventType)
+	}
+
+	log.Printf(
+		"sns ses: parsed messageId=%q topKeys=%v notificationType=%q eventType=%q resolvedKind=%q mailMessageId=%q destinations=%d deliveryRecipients=%d",
+		envelope.MessageID,
+		peek.TopKeys,
+		message.NotificationType,
+		message.EventType,
+		eventKind,
+		message.Mail.MessageID,
+		len(message.Mail.Destination),
+		len(message.Delivery.Recipients),
+	)
+	if peek.EventType != "" || peek.NotificationType != "" {
+		log.Printf(
+			"sns ses: raw peek messageId=%q notificationType=%q eventType=%q mailMessageId=%q",
+			envelope.MessageID,
+			peek.NotificationType,
+			peek.EventType,
+			peek.MailMessageID,
+		)
+	}
+
 	events, err := buildEventsFromSESMessage(ctx, message, rawPayload)
 	if err != nil {
 		return err
 	}
+
+	linked := 0
+	for _, event := range events {
+		if event.EmailSendID != nil {
+			linked++
+		}
+	}
+	log.Printf(
+		"sns ses: built events messageId=%q count=%d linked=%d kinds=%v",
+		envelope.MessageID,
+		len(events),
+		linked,
+		summarizeEventTypes(events),
+	)
+
 	for _, event := range events {
 		if !ingest.Enqueue(event) {
 			// Keep non-blocking behavior; dropping is acceptable on the hot path.
@@ -148,13 +222,73 @@ func handleSESNotification(ctx context.Context, envelope snsEnvelope) error {
 	return nil
 }
 
+type sesMessagePeek struct {
+	TopKeys          []string
+	NotificationType string
+	EventType        string
+	MailMessageID    string
+}
+
+func peekSESMessage(raw []byte) sesMessagePeek {
+	out := sesMessagePeek{}
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &top); err != nil {
+		return out
+	}
+	for key := range top {
+		out.TopKeys = append(out.TopKeys, key)
+	}
+
+	var header struct {
+		NotificationType string `json:"notificationType"`
+		EventType        string `json:"eventType"`
+		Mail             struct {
+			MessageID string `json:"messageId"`
+		} `json:"mail"`
+	}
+	if err := json.Unmarshal(raw, &header); err != nil {
+		return out
+	}
+	out.NotificationType = header.NotificationType
+	out.EventType = header.EventType
+	out.MailMessageID = header.Mail.MessageID
+	return out
+}
+
+func summarizeEventTypes(events []ingest.Event) []string {
+	if len(events) == 0 {
+		return nil
+	}
+	counts := map[ingest.EventType]int{}
+	for _, event := range events {
+		counts[event.EventType]++
+	}
+	out := make([]string, 0, len(counts))
+	for kind, count := range counts {
+		out = append(out, string(kind)+":"+strconv.Itoa(count))
+	}
+	return out
+}
+
+func truncateForLog(value string, max int) string {
+	value = strings.TrimSpace(value)
+	if max <= 0 || len(value) <= max {
+		return value
+	}
+	return value[:max] + "..."
+}
+
 func buildEventsFromSESMessage(ctx context.Context, message sesMessage, rawPayload []byte) ([]ingest.Event, error) {
 	providerID := strings.TrimSpace(message.Mail.MessageID)
 	if providerID == "" {
 		return nil, nil
 	}
 
-	switch normalizeNotificationType(message.NotificationType) {
+	eventKind := strings.TrimSpace(message.NotificationType)
+	if eventKind == "" {
+		eventKind = strings.TrimSpace(message.EventType)
+	}
+	switch normalizeNotificationType(eventKind) {
 	case "bounce":
 		out := make([]ingest.Event, 0, len(message.Bounce.BouncedRecipients))
 		for _, recipient := range message.Bounce.BouncedRecipients {
