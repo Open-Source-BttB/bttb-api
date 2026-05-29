@@ -30,6 +30,9 @@ func InitTrackedInternalEmails(ctx context.Context) error {
 	if _, err := resolveInternalEmailID(ctx, models.InternalEmailNameLegacySurveyMonkeyNewCandidates, "Survey Results Analysis"); err != nil {
 		return err
 	}
+	if err := models.BackfillScheduleRunsFromSends(ctx); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -58,9 +61,18 @@ func sendTrackedEmail(ctx context.Context, emailID string, fireAt time.Time, use
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	if err := models.EnsureScheduleRunTx(ctx, tx, emailID, fireAt); err != nil {
+		return err
+	}
+
 	send, created, err := models.EnsureEmailSendTx(ctx, tx, emailID, fireAt, userID, to, models.EmailSendStatusSending)
 	if err != nil {
 		return err
+	}
+	if created {
+		if err := models.IncrementScheduleRunRecipientsTx(ctx, tx, emailID, fireAt, 1); err != nil {
+			return err
+		}
 	}
 	if !created {
 		switch send.Status {

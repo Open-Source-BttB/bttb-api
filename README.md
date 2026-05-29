@@ -116,6 +116,15 @@ go run ./db/seed -only=users
 go run ./db/seed -only=ais
 ```
 
+#### Dev-only workout backfill (UI load testing)
+
+Fills missing `workouts` rows from `2025-09-01` through `2026-05-29` using the same naming pattern as existing rows (`Workout YYYY-MM-DD`, `workoutYYYYMMDD`) and rotates `playlist_id` from playlists already in the database. Skips days that already have a workout. **Panics when `APP_ENV=production`.**
+
+```bash
+go run ./cmd/seed_workouts -dry-run   # preview
+go run ./cmd/seed_workouts            # insert missing days
+```
+
 ### Surveys Feature
 
 - Tables: `surveys`, `survey_questions` (with `order_index`, `type`, `required`), `survey_question_options` (with `order_index`), `survey_taken`, `survey_taken_answers`.

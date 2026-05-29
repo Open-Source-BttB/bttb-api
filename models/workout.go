@@ -86,16 +86,6 @@ func GetWorkoutByDay(day time.Time, strict bool) (*Workout, error) {
 
 // ListWorkouts returns workouts ordered by day desc with pagination
 func ListWorkouts(limit, offset int) ([]Workout, error) {
-	// rows, err := db.DB.Query(`
-	//     SELECT
-	//         w.id, w.name, w.uname, w.day, w.description, w.playlist_id,
-	//         p.title AS playlist_title
-	//     FROM workouts w
-	//     LEFT JOIN wyt_playlists p ON w.playlist_id = p.id
-	//     ORDER BY w.day DESC
-	//     LIMIT $1 OFFSET $2
-	// `, limit, offset)
-
 	rows, err := db.DB.Query(`
         SELECT 
             w.id, w.name, w.uname, w.day, w.description, w.playlist_id,
@@ -103,7 +93,8 @@ func ListWorkouts(limit, offset int) ([]Workout, error) {
         FROM workouts w
         LEFT JOIN wyt_playlists p ON w.playlist_id = p.id
         ORDER BY w.day DESC
-    `)
+        LIMIT $1 OFFSET $2
+    `, limit, offset)
 
 	if err != nil {
 		return nil, err
@@ -133,4 +124,13 @@ func ListWorkouts(limit, offset int) ([]Workout, error) {
 		return nil, err
 	}
 	return out, nil
+}
+
+// CountWorkouts returns the total number of workout rows (for pagination).
+func CountWorkouts() (int, error) {
+	var total int
+	if err := db.DB.QueryRow(`SELECT COUNT(*) FROM workouts`).Scan(&total); err != nil {
+		return 0, err
+	}
+	return total, nil
 }

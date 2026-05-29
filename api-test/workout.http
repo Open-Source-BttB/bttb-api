@@ -42,3 +42,7 @@ Content-Type: application/json
 
 ###
 GET {{host}}/workout/2025-10-19
+
+### List workouts (admin). Run auth.http first so session cookies are set.
+# Note: the handler currently ignores limit/offset/order and returns ALL rows.
+GET {{host}}/workouts?offset=0&limit=14&order=desc

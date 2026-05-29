@@ -325,9 +325,18 @@ func listWorkouts(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
+	total, err := models.CountWorkouts()
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	if items == nil {
+		items = []models.Workout{}
+	}
 	c.JSON(http.StatusOK, gin.H{
 		"items":  items,
 		"limit":  limit,
 		"offset": offset,
+		"total":  total,
 	})
 }
