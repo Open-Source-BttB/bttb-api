@@ -2,6 +2,7 @@ package routes
 
 import (
 	"bttb/jobs"
+	"bttb/middlewares"
 	"bttb/models"
 	"bttb/services/email_render"
 	"database/sql"
@@ -14,7 +15,10 @@ import (
 )
 
 func listEmails(c *gin.Context) {
-	items, err := models.ListEmails(c.Request.Context())
+	role, _ := middlewares.GetUserRoleFromContext(c)
+	includeInternal := role == models.RoleDeveloper
+
+	items, err := models.ListEmails(c.Request.Context(), includeInternal)
 	if err != nil {
 		c.AbortWithError(http.StatusInternalServerError, err)
 		return

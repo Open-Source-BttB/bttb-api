@@ -125,17 +125,22 @@ func DeriveEmailStatus(isDaily bool, schedule EmailSchedule) EmailStatus {
 }
 
 // ListEmails returns all emails ordered by updated_at DESC (as required by the UI).
-func ListEmails(ctx context.Context) ([]EmailItem, error) {
-	rows, err := db.DB.QueryContext(ctx, `
+// When includeInternal is true, internal campaigns are included in the result set.
+func ListEmails(ctx context.Context, includeInternal bool) ([]EmailItem, error) {
+	query := `
 		SELECT
 			e.id, e.name, e.description, e.subject, e.recipients_mode, e.blocks, e.schedule,
 			e.is_daily_email, e.status, e.created_at, e.updated_at, e.last_sent_at,
 			COALESCE(u.email, e.created_by_user_id::text) AS created_by
 		FROM emails e
-		LEFT JOIN users u ON u.id = e.created_by_user_id
-		WHERE e.internal = FALSE
-		ORDER BY e.updated_at DESC
-	`)
+		LEFT JOIN users u ON u.id = e.created_by_user_id`
+	if !includeInternal {
+		query += `
+		WHERE e.internal = FALSE`
+	}
+	query += `
+		ORDER BY e.updated_at DESC`
+	rows, err := db.DB.QueryContext(ctx, query)
 	if err != nil {
 		return nil, err
 	}
