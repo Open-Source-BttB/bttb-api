@@ -48,6 +48,9 @@ func scheduleProductionJobs(scheduler *jobs.Scheduler) {
 	if err := jobs.ScheduleEmailOutbox(scheduler); err != nil {
 		panic("Failed to schedule email outbox job: " + err.Error())
 	}
+	// if err := jobs.ScheduleGuestDataCleanup(scheduler); err != nil {
+	// 	panic("Failed to schedule guest data cleanup job: " + err.Error())
+	// }
 
 	// Optional production jobs (uncomment if needed)
 	// if err := jobs.ScheduleAdminDigestEmail(scheduler); err != nil {

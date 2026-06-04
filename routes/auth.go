@@ -176,6 +176,8 @@ func magicLinkHandler(c *gin.Context) {
 	utils.SetCookie(c, utils.AccessTokenCookie, accessToken, utils.AccessTokenMaxAge)
 	utils.SetCookie(c, utils.RefreshTokenCookie, refreshToken, utils.RefreshTokenMaxAge)
 
+	claimGuestTrialOnLogin(c, user.ID)
+
 	redirectPath := resolveMagicLinkRedirectPath(c.Query("redirect"))
 	redirectURL := buildWebRedirectURL(webURL, redirectPath)
 	c.Redirect(http.StatusTemporaryRedirect, redirectURL)
@@ -269,6 +271,8 @@ func refreshTokenHandler(c *gin.Context) {
 
 	utils.SetCookie(c, utils.AccessTokenCookie, newAccessToken, utils.AccessTokenMaxAge)
 	utils.SetCookie(c, utils.RefreshTokenCookie, newRefreshToken, utils.RefreshTokenMaxAge)
+
+	claimGuestTrialOnLogin(c, validRefreshToken.UserID)
 
 	c.JSON(http.StatusOK, gin.H{
 		"access_token":  newAccessToken,

@@ -1,0 +1,10 @@
+### Guest trial usage — admin reporting
+#
+# Requires: authenticated admin (or super-admin / developer) with Bearer/cookie auth.
+# Requires migration 000025 (guest_sessions totals + usage archive).
+
+### List active guest sessions (daily + lifetime counters)
+GET {{host}}/guest-sessions?limit=50&offset=0
+
+### List archived guest session usage (after purge or signup claim)
+GET {{host}}/guest-sessions/archive?limit=50&offset=0

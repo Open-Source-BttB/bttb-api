@@ -533,17 +533,18 @@ func (a *Agent) RunStream(ctx context.Context, opts ...RunOptionFunc) *StreamRun
 					retryMessage = nil
 				}
 
-				// Summarization trigger: if unsummarized messages exceed threshold, enqueue job
-				threshold := 3
-				if v := os.Getenv("SUMMARY_TURN_THRESHOLD"); v != "" {
-					if iv, err := strconv.Atoi(v); err == nil && iv > 0 {
-						threshold = iv
+				// Summarization trigger (skipped for guest trial conversations).
+				if ctx.Value("skip_conversation_summary") != true {
+					threshold := 3
+					if v := os.Getenv("SUMMARY_TURN_THRESHOLD"); v != "" {
+						if iv, err := strconv.Atoi(v); err == nil && iv > 0 {
+							threshold = iv
+						}
 					}
-				}
-				// Count unsummarized messages quickly
-				unsum, _ := models.ListUnsummarized(runOpts.ConversationID, 1000)
-				if len(unsum) >= threshold {
-					jobs.EnqueueSummarizeConversation(runOpts.ConversationID)
+					unsum, _ := models.ListUnsummarized(runOpts.ConversationID, 1000)
+					if len(unsum) >= threshold {
+						jobs.EnqueueSummarizeConversation(runOpts.ConversationID)
+					}
 				}
 
 				select {

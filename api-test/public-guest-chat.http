@@ -1,0 +1,225 @@
+### Public guest trial chat (anonymous /try flow)
+#
+# Prerequisites:
+#   - API running with migration 000025 applied (demo agent alias).
+#   - `host` variable set in your HTTP client env (e.g. http://localhost:8080).
+#   - Use the same cookie jar for all requests in this file so `guest_token` is kept.
+#     VS Code / IntelliJ REST Client does this by default per environment.
+#
+# Docs: docs/public-guest-chat-api.md
+#
+# Expected trial-limit JSON (429 on turn-response / realtime when exhausted):
+#   { "error": "trial_limit_reached", "message": "...", "limit": "exchanges" | "tokens" }
+#
+# Successful throttled responses include header: X-Guest-Remaining
+
+###############################################################################
+### 1) Session + demo agent
+###############################################################################
+
+### Issue guest session cookie and fetch demo agent
+# @name getPublicDemoAgent
+# Expect: 200, Set-Cookie: guest_token
+GET {{host}}/public/agent
+
+###
+@demo_agent_id = {{getPublicDemoAgent.response.body.id}}
+
+###############################################################################
+### 2) Conversations (create + resume)
+###############################################################################
+
+### Create guest conversation (first time for this guest + demo agent)
+# @name createGuestConversation
+# Expect: 201 Created (200 if conversation already exists for this session+agent)
+POST {{host}}/public/conversations
+Content-Type: application/json
+
+{
+  "agent_id": "{{demo_agent_id}}",
+  "name": "API test guest trial"
+}
+> {%
+  client.global.set("guest_conversation_id", response.body.id);
+  client.global.set("guest_session_id", response.body.guest_session_id);
+%}
+
+### Resume same conversation (idempotent upsert)
+# @name resumeGuestConversation
+# Expect: 200 OK, same id as createGuestConversation
+POST {{host}}/public/conversations
+Content-Type: application/json
+
+{
+  "agent_id": "{{demo_agent_id}}"
+}
+
+### Get conversation by id
+# Expect: 200
+GET {{host}}/public/conversations/{{guest_conversation_id}}
+
+### List messages (includes agent intro on first create)
+# Expect: 200 array
+GET {{host}}/public/conversations/{{guest_conversation_id}}/messages
+
+###############################################################################
+### 3) Validation errors
+###############################################################################
+
+### Missing agent_id
+# Expect: 400 { "error": "agent_id is required" }
+POST {{host}}/public/conversations
+Content-Type: application/json
+
+{
+  "name": "no agent"
+}
+
+### Non-demo agent (random UUID)
+# Expect: 403 { "error": "Agent not available for trial" }
+POST {{host}}/public/conversations
+Content-Type: application/json
+
+{
+  "agent_id": "00000000-0000-0000-0000-000000000001"
+}
+
+### Unknown conversation
+# Expect: 404
+GET {{host}}/public/conversations/00000000-0000-0000-0000-000000000099/messages
+
+###############################################################################
+### 4) Chat turn (SSE) — requires working AI provider config
+###############################################################################
+
+### Send one trial turn (SSE stream)
+# @name guestTurn1
+# Expect: 200 text/event-stream, X-Guest-Remaining header (decrements after stream completes)
+# Requires: model/provider env configured for the demo agent
+POST {{host}}/public/conversations/{{guest_conversation_id}}/turn-response
+Content-Type: application/json
+
+{
+  "text": "Hello from public-guest-chat.http — what can you help me try?"
+}
+
+### Optional: run guestTurn1 four more times (duplicate this block or use Run All)
+# to reach GUEST_MAX_EXCHANGES (default 5). The next turn should return 429 JSON:
+#   { "error": "trial_limit_reached", "limit": "exchanges", ... }
+
+# @name guestTurn2
+POST {{host}}/public/conversations/{{guest_conversation_id}}/turn-response
+Content-Type: application/json
+
+{ "text": "Second trial message." }
+
+# @name guestTurn3
+POST {{host}}/public/conversations/{{guest_conversation_id}}/turn-response
+Content-Type: application/json
+
+{ "text": "Third trial message." }
+
+# @name guestTurn4
+POST {{host}}/public/conversations/{{guest_conversation_id}}/turn-response
+Content-Type: application/json
+
+{ "text": "Fourth trial message." }
+
+# @name guestTurn5
+POST {{host}}/public/conversations/{{guest_conversation_id}}/turn-response
+Content-Type: application/json
+
+{ "text": "Fifth trial message." }
+
+### Turn after limit (run after five successful turns above)
+# @name guestTurnOverLimit
+# Expect: 429 application/json (NOT SSE)
+#   error: trial_limit_reached, limit: exchanges
+POST {{host}}/public/conversations/{{guest_conversation_id}}/turn-response
+Content-Type: application/json
+
+{
+  "text": "This should be blocked by GuestThrottle."
+}
+
+###############################################################################
+### 5) Realtime transcript save (counts trial on assistant only)
+###############################################################################
+
+### Save user transcript (does not consume a trial exchange)
+POST {{host}}/public/conversations/{{guest_conversation_id}}/save-message
+Content-Type: application/json
+
+{
+  "role": "user",
+  "content": "Hello from realtime user transcript."
+}
+
+### Save assistant transcript (consumes one trial exchange + tokens)
+# @name guestSaveAssistantRealtime
+# Expect: 201, X-Guest-Remaining decremented
+POST {{host}}/public/conversations/{{guest_conversation_id}}/save-message
+Content-Type: application/json
+
+{
+  "role": "assistant",
+  "content": "Hello from realtime assistant transcript."
+}
+
+###############################################################################
+### 6) Realtime session (guest)
+###############################################################################
+
+### Create public realtime session for guest conversation
+# @name guestRealtimeSession
+# Expect: 200 with client secret payload (same shape as POST /audio/realtime/session)
+# Expect: X-Guest-Remaining when under limit; 429 trial_limit_reached when exhausted
+POST {{host}}/public/audio/realtime/session
+Content-Type: application/json
+
+{
+  "conversation_id": "{{guest_conversation_id}}",
+  "agent_id": "{{demo_agent_id}}",
+  "provider_name": "openai"
+}
+
+### Realtime without conversation_id
+# Expect: 400 { "error": "conversation_id is required" }
+POST {{host}}/public/audio/realtime/session
+Content-Type: application/json
+
+{
+  "agent_id": "{{demo_agent_id}}"
+}
+
+### Realtime after trial limit (run when guestTurnOverLimit returns 429)
+# Expect: 429 { "error": "trial_limit_reached", "limit": "exchanges" | "tokens" }
+POST {{host}}/public/audio/realtime/session
+Content-Type: application/json
+
+{
+  "conversation_id": "{{guest_conversation_id}}",
+  "agent_id": "{{demo_agent_id}}"
+}
+
+###############################################################################
+### 6) Bearer token (optional auth instead of cookie)
+###############################################################################
+
+### Copy guest_token cookie value from browser/devtools into @guest_token, then:
+# @name getAgentWithBearer
+GET {{host}}/public/agent
+Authorization: Bearer {{guest_token}}
+
+###############################################################################
+### 7) Force trial limit without five LLM calls (dev / DB)
+###############################################################################
+#
+# 1. Note guest_session_id from createGuestConversation response.
+# 2. Run in psql (adjust id):
+#
+#   UPDATE guest_sessions
+#   SET exchange_count = 999, tokens_used = 0, last_active_at = NOW()
+#   WHERE id = '<guest_session_id>';
+#
+# 3. Run guestTurnOverLimit or "Realtime after trial limit" — expect 429.

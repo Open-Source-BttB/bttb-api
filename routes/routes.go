@@ -45,6 +45,9 @@ func RegisterRoutes(server *gin.Engine) {
 	// Health check
 	server.GET("/health", checkHealth)
 
+	// Anonymous guest trial chat
+	registerPublicChatRoutes(server)
+
 	// SurveyMonkey integration (testing mode)
 	handlers.RegisterRoutes(server.Group("/"))
 
@@ -139,6 +142,7 @@ func RegisterRoutes(server *gin.Engine) {
 
 	// User listing (confirmed only by default; ?include_unconfirmed=true for all)
 	admin.GET("/users", listUsers)
+	registerGuestSessionsAdminRoutes(admin)
 	admin.GET("/agent-vibes", listAgentVibes)
 	admin.POST("/agent-vibes", createAgentVibe)
 	admin.GET("/agent-vibes/:id", getAgentVibe)

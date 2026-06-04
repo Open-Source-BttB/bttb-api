@@ -317,6 +317,27 @@ func ListAgentsForUser(userID string, limit int) ([]Agent, error) {
 	return list, nil
 }
 
+// DemoAgentAlias is the well-known alias used to designate the demo agent for anonymous trial chat.
+const DemoAgentAlias = "demo"
+
+// GetDemoAgent resolves the "demo" alias and returns the referenced agent.
+func GetDemoAgent() (*Agent, error) {
+	agentID, err := ResolveAlias("agent", DemoAgentAlias)
+	if err != nil {
+		return nil, err
+	}
+	return GetAgentByID(agentID)
+}
+
+// IsDemoAgent returns true when the given agent ID is the one referenced by the demo alias.
+func IsDemoAgent(agentID string) bool {
+	resolved, err := ResolveAlias("agent", DemoAgentAlias)
+	if err != nil {
+		return false
+	}
+	return resolved == agentID
+}
+
 // ListAgentsFiltered lists agents filtered by inclusion flags. If all flags are false,
 // callers should prefer ListAgentsForUser.
 // includeUnassigned lets elevated roles pull agents with no creator_id.

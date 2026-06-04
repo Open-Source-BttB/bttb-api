@@ -186,8 +186,7 @@ func GetChatConversationByID(id string) (*ChatConversation, error) {
 		return nil, err
 	}
 	if nameParam.Valid {
-		n := nameParam.String
-		c.Name = n
+		c.Name = nameParam.String
 	}
 	if folderID.Valid {
 		f := folderID.String
