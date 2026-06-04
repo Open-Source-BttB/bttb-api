@@ -418,7 +418,7 @@ func capGuestOutputTokens(paramMap map[string]interface{}) {
 	if paramMap == nil {
 		return
 	}
-	max := int64(utils.GuestMaxTokens())
+	max := int64(models.GuestMaxTokens())
 	if max > 512 {
 		max = 512
 	}

@@ -69,6 +69,23 @@ CREATE TABLE IF NOT EXISTS guest_chat_messages (
 CREATE INDEX IF NOT EXISTS idx_guest_chat_messages_conversation_created
     ON guest_chat_messages (guest_conversation_id, created_at);
 
+-- Singleton row: tunable guest trial limits (admin UI).
+CREATE TABLE IF NOT EXISTS guest_session_settings (
+    id SMALLINT PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+    token_cookie TEXT NOT NULL DEFAULT 'guest_token',
+    max_exchanges INTEGER NOT NULL DEFAULT 3,
+    max_tokens INTEGER NOT NULL DEFAULT 2000,
+    max_sessions_per_ip INTEGER NOT NULL DEFAULT 2,
+    session_ttl_hours INTEGER NOT NULL DEFAULT 24,
+    purge_after_hours INTEGER NOT NULL DEFAULT 48,
+    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
+INSERT INTO guest_session_settings (id)
+VALUES (1)
+ON CONFLICT (id) DO NOTHING;
+
 -- Default demo agent for anonymous trial chat (alias type=agent, alias=demo).
 DO $$
 DECLARE

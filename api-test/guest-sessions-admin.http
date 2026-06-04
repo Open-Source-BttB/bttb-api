@@ -8,3 +8,27 @@ GET {{host}}/guest-sessions?limit=50&offset=0
 
 ### List archived guest session usage (after purge or signup claim)
 GET {{host}}/guest-sessions/archive?limit=50&offset=0
+
+### Get guest trial settings (singleton row from guest_session_settings)
+GET {{host}}/guest-session-settings
+
+### Replace all guest trial settings
+PUT {{host}}/guest-session-settings
+Content-Type: application/json
+
+{
+  "token_cookie": "guest_token",
+  "max_exchanges": 3,
+  "max_tokens": 2000,
+  "max_sessions_per_ip": 2,
+  "session_ttl_hours": 24,
+  "purge_after_hours": 48
+}
+
+### Partial update (e.g. raise exchange limit only)
+PATCH {{host}}/guest-session-settings
+Content-Type: application/json
+
+{
+  "max_exchanges": 5
+}

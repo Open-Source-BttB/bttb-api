@@ -4,6 +4,8 @@
 DROP TABLE IF EXISTS guest_chat_messages;
 DROP TABLE IF EXISTS guest_chat_conversations;
 
+DROP TABLE IF EXISTS guest_session_settings;
+
 DROP INDEX IF EXISTS idx_guest_session_usage_archive_ip;
 DROP INDEX IF EXISTS idx_guest_session_usage_archive_archived;
 DROP TABLE IF EXISTS guest_session_usage_archive;

@@ -12,6 +12,34 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+// TryAuthenticateOptional loads user_id when a valid access token is present (cookie or Bearer JWT).
+// Does not abort the request when unauthenticated. Used by public guest routes so logged-in users
+// are not subject to anonymous trial session limits.
+func TryAuthenticateOptional(c *gin.Context) bool {
+	if userID, ok := optionalAccessTokenUserID(c); ok {
+		c.Set("user_id", userID)
+		return true
+	}
+	return false
+}
+
+func optionalAccessTokenUserID(c *gin.Context) (string, bool) {
+	if accessCookie, err := c.Cookie(utils.AccessTokenCookie); err == nil {
+		if userID, err := utils.VerifyToken(strings.TrimSpace(accessCookie)); err == nil && userID != "" {
+			return userID, true
+		}
+	}
+
+	auth := strings.TrimSpace(c.GetHeader("Authorization"))
+	if strings.HasPrefix(strings.ToLower(auth), "bearer ") {
+		token := strings.TrimSpace(auth[7:])
+		if userID, err := utils.VerifyToken(token); err == nil && userID != "" {
+			return userID, true
+		}
+	}
+	return "", false
+}
+
 // Authenticate authenticates the user with the access cookie or JWT token
 // @param c *gin.Context
 // @return The user ID

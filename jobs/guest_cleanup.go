@@ -2,14 +2,13 @@ package jobs
 
 import (
 	"bttb/models"
-	"bttb/utils"
 	"log"
 	"time"
 )
 
 // RunGuestDataCleanup deletes expired guest sessions and old guest conversations.
 func RunGuestDataCleanup() {
-	cutoff := time.Now().UTC().Add(-utils.GuestPurgeAfter())
+	cutoff := time.Now().UTC().Add(-models.GuestPurgeAfter())
 	sessions, conversations, err := models.PurgeExpiredGuestData(cutoff)
 	if err != nil {
 		log.Printf("Guest cleanup failed: %v", err)

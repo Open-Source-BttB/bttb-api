@@ -22,7 +22,13 @@ const (
 // GuestSession ensures every public request has a valid guest session and token cookie.
 // Reuses the existing DB row when the guest_token cookie is present (even if JWT exp passed).
 // A new row is created only when there is no valid token or the session was purged/deleted.
+// Logged-in users (access_token cookie or Bearer JWT) skip guest session creation and trial IP limits.
 func GuestSession(c *gin.Context) {
+	if TryAuthenticateOptional(c) {
+		c.Next()
+		return
+	}
+
 	ip := c.ClientIP()
 	token := extractGuestToken(c)
 
@@ -95,7 +101,7 @@ func setGuestSessionCookie(c *gin.Context, session *models.GuestSession) error {
 	if err != nil {
 		return err
 	}
-	utils.SetCookie(c, utils.GuestTokenCookie(), signed, int(utils.GuestSessionTTL().Seconds()))
+	utils.SetCookie(c, models.GuestTokenCookie(), signed, int(models.GuestSessionTTL().Seconds()))
 	return nil
 }
 
@@ -121,8 +127,8 @@ func EnsureGuestTrialCapacity(c *gin.Context, sessionID string) (*models.GuestSe
 		return nil, false
 	}
 
-	maxExchanges := utils.GuestMaxExchanges()
-	maxTokens := utils.GuestMaxTokens()
+	maxExchanges := models.GuestMaxExchanges()
+	maxTokens := models.GuestMaxTokens()
 
 	if fresh.ExchangeCount >= maxExchanges {
 		c.AbortWithStatusJSON(http.StatusTooManyRequests, gin.H{
@@ -148,7 +154,7 @@ func EnsureGuestTrialCapacity(c *gin.Context, sessionID string) (*models.GuestSe
 
 // SetGuestRemainingHeaders sets X-Guest-Remaining from the session's current daily usage.
 func SetGuestRemainingHeaders(c *gin.Context, fresh *models.GuestSession) {
-	maxExchanges := utils.GuestMaxExchanges()
+	maxExchanges := models.GuestMaxExchanges()
 	remaining := maxExchanges - fresh.ExchangeCount
 	if remaining < 0 {
 		remaining = 0
@@ -159,6 +165,11 @@ func SetGuestRemainingHeaders(c *gin.Context, fresh *models.GuestSession) {
 
 // GuestThrottle blocks chat when per-session exchange or token limits are exceeded.
 func GuestThrottle(c *gin.Context) {
+	if hasAuthenticatedUser(c) {
+		c.Next()
+		return
+	}
+
 	sessionValue, ok := c.Get(GuestSessionKey)
 	if !ok {
 		c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "Guest session missing"})
@@ -176,6 +187,15 @@ func GuestThrottle(c *gin.Context) {
 	c.Next()
 }
 
+func hasAuthenticatedUser(c *gin.Context) bool {
+	v, ok := c.Get("user_id")
+	if !ok {
+		return false
+	}
+	id, ok := v.(string)
+	return ok && strings.TrimSpace(id) != ""
+}
+
 func attachGuestContext(c *gin.Context, session *models.GuestSession) {
 	c.Set(GuestIDKey, session.ID)
 	c.Set(GuestSessionKey, session)
@@ -183,12 +203,17 @@ func attachGuestContext(c *gin.Context, session *models.GuestSession) {
 
 func extractGuestToken(c *gin.Context) string {
 	var raw string
-	if cookie, err := c.Cookie(utils.GuestTokenCookie()); err == nil && strings.TrimSpace(cookie) != "" {
+	if cookie, err := c.Cookie(models.GuestTokenCookie()); err == nil && strings.TrimSpace(cookie) != "" {
 		raw = strings.TrimSpace(cookie)
 	} else {
 		auth := strings.TrimSpace(c.GetHeader("Authorization"))
 		if strings.HasPrefix(strings.ToLower(auth), "bearer ") {
-			raw = strings.TrimSpace(auth[7:])
+			bearer := strings.TrimSpace(auth[7:])
+			// Prefer access JWT over guest token when both could be sent as Bearer.
+			if userID, err := utils.VerifyToken(bearer); err == nil && userID != "" {
+				return ""
+			}
+			raw = bearer
 		}
 	}
 	if raw == "" {

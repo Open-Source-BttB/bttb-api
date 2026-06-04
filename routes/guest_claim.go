@@ -16,7 +16,7 @@ func claimGuestTrialOnLogin(c *gin.Context, userID string) {
 	}
 
 	token := ""
-	if cookie, err := c.Cookie(utils.GuestTokenCookie()); err == nil {
+	if cookie, err := c.Cookie(models.GuestTokenCookie()); err == nil {
 		token = strings.TrimSpace(cookie)
 	}
 	if token == "" {
@@ -43,7 +43,7 @@ func claimGuestTrialOnLogin(c *gin.Context, userID string) {
 	if n > 0 {
 		_ = models.ArchiveGuestSessionUsage(guestID, "claimed")
 		_ = models.DeleteGuestSession(guestID)
-		utils.SetCookie(c, utils.GuestTokenCookie(), "", -1)
+		utils.SetCookie(c, models.GuestTokenCookie(), "", -1)
 		log.Printf("claimGuestTrialOnLogin: claimed %d conversations for user %s", n, userID)
 	}
 }

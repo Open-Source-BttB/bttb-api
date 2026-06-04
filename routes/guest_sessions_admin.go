@@ -12,6 +12,7 @@ import (
 func registerGuestSessionsAdminRoutes(admin *gin.RouterGroup) {
 	admin.GET("/guest-sessions", listGuestSessions)
 	admin.GET("/guest-sessions/archive", listArchivedGuestSessions)
+	registerGuestSessionSettingsAdminRoutes(admin)
 }
 
 func listGuestSessions(c *gin.Context) {

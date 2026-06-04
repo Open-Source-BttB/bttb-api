@@ -2,7 +2,6 @@ package models
 
 import (
 	"bttb/db"
-	"bttb/utils"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -42,7 +41,7 @@ var ErrGuestIPSessionLimit = errors.New("guest ip session limit reached")
 // CreateGuestSession inserts a new guest session after checking the IP cap.
 func CreateGuestSession(ipAddress string) (*GuestSession, error) {
 	ipAddress = normalizeGuestIP(ipAddress)
-	maxPerIP := utils.GuestMaxSessionsPerIP()
+	maxPerIP := GuestMaxSessionsPerIP()
 	since := time.Now().UTC().Add(-24 * time.Hour)
 
 	var count int
@@ -56,7 +55,7 @@ func CreateGuestSession(ipAddress string) (*GuestSession, error) {
 		return nil, ErrGuestIPSessionLimit
 	}
 
-	ttl := utils.GuestSessionTTL()
+	ttl := GuestSessionTTL()
 	expiresAt := time.Now().UTC().Add(ttl)
 
 	var gs GuestSession
@@ -102,7 +101,7 @@ func (gs *GuestSession) IsExpired() bool {
 
 // RenewGuestSession slides expires_at forward and updates last_active_at (keeps the same row).
 func RenewGuestSession(id string) (*GuestSession, error) {
-	ttl := utils.GuestSessionTTL()
+	ttl := GuestSessionTTL()
 	expiresAt := time.Now().UTC().Add(ttl)
 	_, err := db.DB.Exec(`
 		UPDATE guest_sessions
