@@ -26,6 +26,43 @@ GET {{host}}/public/agent
 @demo_agent_id = {{getPublicDemoAgent.response.body.id}}
 
 ###############################################################################
+### 1b) Public AI catalog (read-only, same shapes as /ai/*)
+###############################################################################
+
+### List providers
+GET {{host}}/public/ai/providers
+
+### List models
+GET {{host}}/public/ai/models
+
+### Platform default model config
+GET {{host}}/public/ai/model-configs/default
+
+### Demo agent model config
+GET {{host}}/public/ai/model-configs/agent/{{demo_agent_id}}
+
+### Non-demo agent model config
+# Expect: 403 { "error": "Agent not available for trial" }
+GET {{host}}/public/ai/model-configs/agent/00000000-0000-0000-0000-000000000001
+
+###############################################################################
+### 1c) Public audio catalog + demo agent audio profile
+###############################################################################
+
+### List agent voices
+GET {{host}}/public/agent-voices?provider_name=openai
+
+### List agent vibes
+GET {{host}}/public/agent-vibes
+
+### Demo agent audio profile
+GET {{host}}/public/agents/{{demo_agent_id}}/audio-profile
+
+### Non-demo agent audio profile
+# Expect: 403 { "error": "Agent not available for trial" }
+GET {{host}}/public/agents/00000000-0000-0000-0000-000000000001/audio-profile
+
+###############################################################################
 ### 2) Conversations (create + resume)
 ###############################################################################
 

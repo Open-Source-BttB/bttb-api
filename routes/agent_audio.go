@@ -168,6 +168,20 @@ func deleteAgentVibe(c *gin.Context) {
 	c.Status(http.StatusNoContent)
 }
 
+// getPublicAgentAudioProfile is the guest-trial alias for agent audio profile (demo agent only).
+func getPublicAgentAudioProfile(c *gin.Context) {
+	agentID := strings.TrimSpace(c.Param("id"))
+	if agentID == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid agent id"})
+		return
+	}
+	if !models.IsDemoAgent(agentID) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Agent not available for trial"})
+		return
+	}
+	getAgentAudioProfile(c)
+}
+
 func getAgentAudioProfile(c *gin.Context) {
 	agentID := strings.TrimSpace(c.Param("id"))
 	profile, err := models.GetAgentAudioProfile(agentID)

@@ -150,6 +150,20 @@ func updateAIModelConfig(c *gin.Context) {
 	c.JSON(http.StatusOK, out)
 }
 
+// getPublicAgentModelConfig is the guest-trial alias for agent model config (demo agent only).
+func getPublicAgentModelConfig(c *gin.Context) {
+	agentID := strings.TrimSpace(c.Param("agent_id"))
+	if agentID == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid agent_id"})
+		return
+	}
+	if !models.IsDemoAgent(agentID) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Agent not available for trial"})
+		return
+	}
+	getActiveAIModelConfigForAgent(c)
+}
+
 // getActiveAIModelConfigForAgent returns the active ai_model_config (with model details) for an agent
 func getActiveAIModelConfigForAgent(c *gin.Context) {
 	agentID := strings.TrimSpace(c.Param("agent_id"))

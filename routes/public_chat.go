@@ -50,6 +50,15 @@ func registerPublicChatRoutes(server *gin.Engine) {
 	public.POST("/conversations/:id/save-message", savePublicMessage)
 	public.POST("/conversations/:id/turn-response", middlewares.GuestThrottle, publicTurnResponse)
 	public.POST("/audio/realtime/session", middlewares.GuestThrottle, createPublicRealtimeSession)
+
+	public.GET("/ai/providers", listAIProviders)
+	public.GET("/ai/models", listAIModels)
+	public.GET("/ai/model-configs/default", getPlatformDefaultModelConfig)
+	public.GET("/ai/model-configs/agent/:agent_id", getPublicAgentModelConfig)
+
+	public.GET("/agent-voices", listAgentVoices)
+	public.GET("/agent-vibes", listAgentVibes)
+	public.GET("/agents/:id/audio-profile", getPublicAgentAudioProfile)
 }
 
 func guestIDFromContext(c *gin.Context) (string, bool) {
