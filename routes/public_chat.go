@@ -50,6 +50,7 @@ func registerPublicChatRoutes(server *gin.Engine) {
 	public.POST("/conversations/:id/save-message", savePublicMessage)
 	public.POST("/conversations/:id/turn-response", middlewares.GuestThrottle, publicTurnResponse)
 	public.POST("/audio/realtime/session", middlewares.GuestThrottle, createPublicRealtimeSession)
+	public.POST("/audio/tts/stream", middlewares.GuestThrottle, streamPublicTTS)
 
 	public.GET("/ai/providers", listAIProviders)
 	public.GET("/ai/models", listAIModels)

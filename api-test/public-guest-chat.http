@@ -204,6 +204,21 @@ Content-Type: application/json
 }
 
 ###############################################################################
+### 5b) Streaming TTS (guest LISTEN mode)
+###############################################################################
+
+### Stream TTS for demo agent intro / listen mode
+# Expect: 200 streamed audio (audio/wav by default)
+POST {{host}}/public/audio/tts/stream
+Content-Type: application/json
+
+{
+  "agent_id": "{{demo_agent_id}}",
+  "text": "Why did the scarecrow win an award?",
+  "format": "wav"
+}
+
+###############################################################################
 ### 6) Realtime session (guest)
 ###############################################################################
 

@@ -1,7 +1,7 @@
 [
   {
     "model_name": "Gemini 3 Pro 💭",
-    "model_id": "gemini-3-pro-preview",
+    "model_id": "gemini-3.1-pro-preview",
     "description": "The best model in the world for multimodal understanding, and our most powerful agentic and vibe-coding model yet, delivering richer visuals and deeper interactivity, all built on a foundation of state-of-the-art reasoning.",
     "is_active": true,
     "is_enabled": true,

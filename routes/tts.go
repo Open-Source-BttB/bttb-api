@@ -30,6 +30,34 @@ func streamTTS(c *gin.Context) {
 	runTTS(c, false)
 }
 
+// streamPublicTTS handles POST /public/audio/tts/stream for guest trial LISTEN mode.
+// Same JSON body as authenticated POST /audio/tts/stream; agent_id must be the demo agent.
+func streamPublicTTS(c *gin.Context) {
+	var req ttsRequest
+	if err := c.ShouldBindJSON(&req); err != nil || strings.TrimSpace(req.Text) == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request; 'text' is required"})
+		return
+	}
+
+	agentID := strings.TrimSpace(req.AgentID)
+	if agentID == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request; 'agent_id' is required for /audio/tts/stream"})
+		return
+	}
+
+	if _, ok := guestIDFromContext(c); !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Guest session required"})
+		return
+	}
+
+	if !models.IsDemoAgent(agentID) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Agent not available for trial"})
+		return
+	}
+
+	runTTSWithRequest(c, false, req)
+}
+
 // previewTTS is implemented in agent_audio.go and calls runTTS(c, true).
 
 // runTTS handles POST /audio/tts/stream (preview=false) and POST /audio/tts/preview (preview=true).
@@ -46,7 +74,10 @@ func runTTS(c *gin.Context, isPreview bool) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request; 'text' is required"})
 		return
 	}
+	runTTSWithRequest(c, isPreview, req)
+}
 
+func runTTSWithRequest(c *gin.Context, isPreview bool, req ttsRequest) {
 	if !isPreview && strings.TrimSpace(req.AgentID) == "" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request; 'agent_id' is required for /audio/tts/stream"})
 		return
