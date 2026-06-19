@@ -32,9 +32,11 @@ func scheduleProductionJobs(scheduler *jobs.Scheduler) {
 	if err := jobs.ScheduleSurveyMonkeySync(scheduler); err != nil {
 		panic("Failed to schedule SurveyMonkey sync job: " + err.Error())
 	}
-	// Default daily email: always scheduled. At execute time the job checks if any
-	// admin email campaign is flagged as daily (`is_daily_email = TRUE`); if so, the
-	// campaign-driven daily (via the dispatcher) takes its place and this job no-ops.
+	// Default daily email: always scheduled. At execute time the job no-ops if
+	// APP_DISABLE_DEFAULT_DAILY is set, or if any admin email campaign flagged as
+	// daily (`is_daily_email = TRUE`) fires today; in that case the campaign-driven
+	// daily (via the dispatcher) takes its place. Multiple campaigns may be flagged
+	// daily, and any one firing today suppresses this default.
 	if err := jobs.ScheduleDailyUserEmail(scheduler); err != nil {
 		panic("Failed to schedule daily user email job: " + err.Error())
 	}
@@ -68,9 +70,9 @@ func scheduleTestJobs(scheduler *jobs.Scheduler) {
 	log.Println("Background: test jobs available (uncomment in scheduleTestJobs to run one); restart server after change.")
 
 	// Uncomment one (or more) of the lines below to run that job on its test schedule (e.g. once in ~1 min). Restart server after changing.
-	// if err := jobs.ScheduleDailyUserEmailTest(scheduler); err != nil {
-	// 	log.Printf("Failed to schedule daily user email test job: %v", err)
-	// }
+	if err := jobs.ScheduleDailyUserEmailTest(scheduler); err != nil {
+		log.Printf("Failed to schedule daily user email test job: %v", err)
+	}
 	// if err := jobs.ScheduleDailyUserReportCSVEmailTest(scheduler); err != nil {
 	// 	log.Printf("Failed to schedule daily user report CSV email test job: %v", err)
 	// }

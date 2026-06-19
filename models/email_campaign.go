@@ -395,46 +395,57 @@ func DeleteEmail(ctx context.Context, id string) error {
 	return nil
 }
 
-// HasActiveDailyEmailCampaignForDay reports whether the email row flagged as daily
+// HasActiveDailyEmailCampaignForDay reports whether *any* email flagged as daily
 // (is_daily_email = TRUE) is configured to fire on the day represented by `now` (UTC).
 //
-// Rules:
-//   - If no daily-flagged campaign exists -> false (legacy default daily should run).
-//   - If it exists but is not in an active/scheduled status -> false.
-//   - If schedule.type == "none"      -> true (fires every day at the app's default time).
-//   - If schedule.type == "recurring" -> true iff `now`'s weekday in the schedule's
+// Multiple emails may be flagged daily (Option 2 semantics): the flag means "this
+// email suppresses the default daily on the days its own schedule fires". A single
+// flagged email firing today is enough for this to return true.
+//
+// Rules (evaluated per flagged email; the first match short-circuits to true):
+//   - If no daily-flagged campaign fires today -> false (legacy default daily should run).
+//   - A flagged email that is not in an active/scheduled status is ignored.
+//   - If schedule.type == "none"      -> fires every day at the app's default time.
+//   - If schedule.type == "recurring" -> fires iff `now`'s weekday in the schedule's
 //     timezone is included in RecurringDays.
-//   - If schedule.type == "one-time"  -> true iff `now` (in scheduled tz) is the
+//   - If schedule.type == "one-time"  -> fires iff `now` (in scheduled tz) is the
 //     ScheduledDate.
 //
 // When false, the legacy default daily email should run as fallback.
 func HasActiveDailyEmailCampaignForDay(ctx context.Context, now time.Time) (bool, error) {
-	row := db.DB.QueryRowContext(ctx, `
+	rows, err := db.DB.QueryContext(ctx, `
 		SELECT schedule, status
 		FROM emails
 		WHERE is_daily_email = TRUE
-		LIMIT 1
 	`)
-	var scheduleRaw []byte
-	var status string
-	if err := row.Scan(&scheduleRaw, &status); err != nil {
-		if err == sql.ErrNoRows {
-			return false, nil
-		}
+	if err != nil {
 		return false, err
 	}
+	defer rows.Close()
 
-	// Only campaigns the dispatcher would actually pick up qualify.
-	if status != string(EmailStatusActive) && status != string(EmailStatusScheduled) {
-		return false, nil
+	for rows.Next() {
+		var scheduleRaw []byte
+		var status string
+		if err := rows.Scan(&scheduleRaw, &status); err != nil {
+			return false, err
+		}
+
+		// Only campaigns the dispatcher would actually pick up qualify.
+		if status != string(EmailStatusActive) && status != string(EmailStatusScheduled) {
+			continue
+		}
+
+		var s EmailSchedule
+		if err := json.Unmarshal(scheduleRaw, &s); err != nil {
+			return false, fmt.Errorf("unmarshal daily campaign schedule: %w", err)
+		}
+
+		if dailyCampaignFiresOnDay(s, now) {
+			return true, nil
+		}
 	}
 
-	var s EmailSchedule
-	if err := json.Unmarshal(scheduleRaw, &s); err != nil {
-		return false, fmt.Errorf("unmarshal daily campaign schedule: %w", err)
-	}
-
-	return dailyCampaignFiresOnDay(s, now), nil
+	return false, rows.Err()
 }
 
 func dailyCampaignFiresOnDay(s EmailSchedule, now time.Time) bool {
@@ -471,21 +482,11 @@ func dailyCampaignFiresOnDay(s EmailSchedule, now time.Time) bool {
 	}
 }
 
-// SetEmailAsDailyTx ensures only this email is daily. Must be called in the same tx as the update.
+// SetEmailAsDailyTx flags this email as a daily email. Multiple emails may be
+// flagged daily at once (Option 2 semantics): each one suppresses the default
+// daily on the days its own schedule fires, so promoting one no longer demotes
+// the others. Must be called in the same tx as the update.
 func SetEmailAsDailyTx(ctx context.Context, tx *sql.Tx, emailID string) error {
-	// Demote any existing daily email.
-	if _, err := tx.ExecContext(ctx, `
-		UPDATE emails
-		SET is_daily_email = FALSE,
-			status = CASE WHEN status = 'active' THEN 'draft' ELSE status END,
-			updated_at = NOW()
-		WHERE is_daily_email = TRUE
-		  AND id <> $1
-	`, emailID); err != nil {
-		return err
-	}
-
-	// Promote this email.
 	_, err := tx.ExecContext(ctx, `
 		UPDATE emails
 		SET is_daily_email = TRUE,

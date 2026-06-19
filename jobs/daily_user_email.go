@@ -43,12 +43,21 @@ var (
 
 // Execute runs the daily email job: confirmed users first (daily reminder), then new candidates (new-user email until they confirm).
 //
-// Behavior: this is the *default* daily email. It runs every day UNLESS an admin email
-// campaign is flagged as the daily one AND that campaign's schedule fires today. A
-// daily-flagged campaign with a recurring schedule may not cover every weekday; on the
-// days it does not cover, the legacy default daily email runs as fallback.
+// Behavior: this is the *default* daily email. It is suppressed when either:
+//   - APP_DISABLE_DEFAULT_DAILY is set truthy (global kill-switch), or
+//   - at least one admin email campaign flagged as daily fires today.
+//
+// Multiple campaigns may be flagged daily (e.g. a Mon-Fri campaign plus a Sat-Sun
+// one); any one of them firing today suppresses this default. On days no flagged
+// campaign covers, the legacy default daily email runs as fallback (unless the
+// kill-switch is set).
 func (j DailyUserEmailJob) Execute() error {
 	log.Println("Starting daily user email job...")
+
+	if utils.GetEnvAsBool("APP_DISABLE_DEFAULT_DAILY", false) {
+		log.Println("Daily user email: APP_DISABLE_DEFAULT_DAILY is set; skipping legacy default daily email.")
+		return nil
+	}
 
 	now := time.Now().UTC()
 	campaignCoversToday, err := hasActiveDailyEmailCampaignForDayFn(context.Background(), now)
