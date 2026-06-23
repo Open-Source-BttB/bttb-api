@@ -316,7 +316,7 @@ func publicTurnResponse(c *gin.Context) {
 			log.Printf("Failed to unmarshal model parameters: %v", err)
 		}
 	}
-	capGuestOutputTokens(paramMap)
+	paramMap = capGuestOutputTokens(paramMap)
 
 	provider, err := createProviderFromConfig(ctx, modelParams, &logger)
 	if err != nil {
@@ -424,15 +424,13 @@ func publicTurnResponse(c *gin.Context) {
 	WriteSSE(c, "response.completed", gin.H{"ok": true})
 }
 
-func capGuestOutputTokens(paramMap map[string]interface{}) {
+// capGuestOutputTokens applies the guest trial per-reply output limit (max_output_tokens setting).
+func capGuestOutputTokens(paramMap map[string]interface{}) map[string]interface{} {
 	if paramMap == nil {
-		return
+		paramMap = make(map[string]interface{})
 	}
-	max := int64(models.GuestMaxTokens())
-	if max > 512 {
-		max = 512
-	}
-	paramMap["max_output_tokens"] = max
+	paramMap["max_output_tokens"] = int64(models.GuestMaxOutputTokens())
+	return paramMap
 }
 
 func appendGuestStreamText(buf *strings.Builder, delta interface{}) {

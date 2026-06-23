@@ -18,8 +18,9 @@ Content-Type: application/json
 
 {
   "token_cookie": "guest_token",
-  "max_exchanges": 3,
-  "max_tokens": 2000,
+  "max_exchanges": 10,
+  "max_tokens": 10000,
+  "max_output_tokens": 1024,
   "max_sessions_per_ip": 2,
   "session_ttl_hours": 24,
   "purge_after_hours": 48

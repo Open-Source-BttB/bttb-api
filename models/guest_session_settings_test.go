@@ -7,6 +7,7 @@ func TestValidateGuestSessionSettings(t *testing.T) {
 		TokenCookie:      "guest_token",
 		MaxExchanges:     3,
 		MaxTokens:        2000,
+		MaxOutputTokens:  512,
 		MaxSessionsPerIP: 2,
 		SessionTTLHours:  24,
 		PurgeAfterHours:  48,
@@ -19,6 +20,12 @@ func TestValidateGuestSessionSettings(t *testing.T) {
 	invalid.MaxExchanges = 0
 	if err := validateGuestSessionSettings(&invalid); err != ErrGuestSessionSettingsInvalid {
 		t.Fatalf("expected invalid error, got %v", err)
+	}
+
+	invalidOutput := valid
+	invalidOutput.MaxOutputTokens = 0
+	if err := validateGuestSessionSettings(&invalidOutput); err != ErrGuestSessionSettingsInvalid {
+		t.Fatalf("expected invalid max_output_tokens error, got %v", err)
 	}
 
 	badCookie := valid

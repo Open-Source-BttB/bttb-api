@@ -14,33 +14,36 @@ import (
 const guestSessionSettingsRowID = 1
 
 const (
-	GuestTokenCookieDefault      = "guest_token"
-	GuestMaxExchangesDefault     = 3
-	GuestMaxTokensDefault        = 2000
-	GuestMaxSessionsPerIPDefault = 2
-	GuestSessionTTLHoursDefault  = 24
-	GuestPurgeAfterHoursDefault  = 48
+	GuestTokenCookieDefault       = "guest_token"
+	GuestMaxExchangesDefault      = 3
+	GuestMaxTokensDefault         = 2000
+	GuestMaxOutputTokensDefault   = 512
+	GuestMaxSessionsPerIPDefault  = 2
+	GuestSessionTTLHoursDefault   = 24
+	GuestPurgeAfterHoursDefault   = 48
 )
 
 var guestTokenCookieNameRe = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,64}$`)
 
 // GuestSessionSettings is the singleton configuration for anonymous guest trials.
 type GuestSessionSettings struct {
-	TokenCookie       string    `json:"token_cookie"`
-	MaxExchanges      int       `json:"max_exchanges"`
-	MaxTokens         int       `json:"max_tokens"`
-	MaxSessionsPerIP  int       `json:"max_sessions_per_ip"`
-	SessionTTLHours   int       `json:"session_ttl_hours"`
-	PurgeAfterHours   int       `json:"purge_after_hours"`
-	CreatedAt         time.Time `json:"created_at"`
-	UpdatedAt         time.Time `json:"updated_at"`
+	TokenCookie      string    `json:"token_cookie"`
+	MaxExchanges     int       `json:"max_exchanges"`      // max chat turns per session (daily quota)
+	MaxTokens        int       `json:"max_tokens"`         // max estimated user+assistant tokens per session (daily quota)
+	MaxOutputTokens  int       `json:"max_output_tokens"`  // max model output tokens per assistant reply
+	MaxSessionsPerIP int       `json:"max_sessions_per_ip"`
+	SessionTTLHours  int       `json:"session_ttl_hours"`
+	PurgeAfterHours  int       `json:"purge_after_hours"`
+	CreatedAt        time.Time `json:"created_at"`
+	UpdatedAt        time.Time `json:"updated_at"`
 }
 
 // GuestSessionSettingsUpdate supports PATCH (nil = unchanged).
 type GuestSessionSettingsUpdate struct {
-	TokenCookie      *string
-	MaxExchanges     *int
-	MaxTokens        *int
+	TokenCookie     *string
+	MaxExchanges    *int
+	MaxTokens       *int
+	MaxOutputTokens *int
 	MaxSessionsPerIP *int
 	SessionTTLHours  *int
 	PurgeAfterHours  *int
@@ -68,6 +71,10 @@ func GuestMaxExchanges() int {
 
 func GuestMaxTokens() int {
 	return effectiveGuestSessionSettings().MaxTokens
+}
+
+func GuestMaxOutputTokens() int {
+	return effectiveGuestSessionSettings().MaxOutputTokens
 }
 
 func GuestMaxSessionsPerIP() int {
@@ -114,12 +121,12 @@ func effectiveGuestSessionSettings() GuestSessionSettings {
 func GetGuestSessionSettings() (GuestSessionSettings, error) {
 	var s GuestSessionSettings
 	err := db.DB.QueryRow(`
-		SELECT token_cookie, max_exchanges, max_tokens, max_sessions_per_ip,
+		SELECT token_cookie, max_exchanges, max_tokens, max_output_tokens, max_sessions_per_ip,
 		       session_ttl_hours, purge_after_hours, created_at, updated_at
 		FROM guest_session_settings
 		WHERE id = $1
 	`, guestSessionSettingsRowID).Scan(
-		&s.TokenCookie, &s.MaxExchanges, &s.MaxTokens, &s.MaxSessionsPerIP,
+		&s.TokenCookie, &s.MaxExchanges, &s.MaxTokens, &s.MaxOutputTokens, &s.MaxSessionsPerIP,
 		&s.SessionTTLHours, &s.PurgeAfterHours, &s.CreatedAt, &s.UpdatedAt,
 	)
 	if err == sql.ErrNoRows {
@@ -145,18 +152,19 @@ func ReplaceGuestSessionSettings(in GuestSessionSettings) (GuestSessionSettings,
 		SET token_cookie = $2,
 		    max_exchanges = $3,
 		    max_tokens = $4,
-		    max_sessions_per_ip = $5,
-		    session_ttl_hours = $6,
-		    purge_after_hours = $7,
+		    max_output_tokens = $5,
+		    max_sessions_per_ip = $6,
+		    session_ttl_hours = $7,
+		    purge_after_hours = $8,
 		    updated_at = NOW()
 		WHERE id = $1
-		RETURNING token_cookie, max_exchanges, max_tokens, max_sessions_per_ip,
+		RETURNING token_cookie, max_exchanges, max_tokens, max_output_tokens, max_sessions_per_ip,
 		          session_ttl_hours, purge_after_hours, created_at, updated_at
 	`, guestSessionSettingsRowID,
-		in.TokenCookie, in.MaxExchanges, in.MaxTokens, in.MaxSessionsPerIP,
+		in.TokenCookie, in.MaxExchanges, in.MaxTokens, in.MaxOutputTokens, in.MaxSessionsPerIP,
 		in.SessionTTLHours, in.PurgeAfterHours,
 	).Scan(
-		&out.TokenCookie, &out.MaxExchanges, &out.MaxTokens, &out.MaxSessionsPerIP,
+		&out.TokenCookie, &out.MaxExchanges, &out.MaxTokens, &out.MaxOutputTokens, &out.MaxSessionsPerIP,
 		&out.SessionTTLHours, &out.PurgeAfterHours, &out.CreatedAt, &out.UpdatedAt,
 	)
 	if err != nil {
@@ -182,6 +190,9 @@ func PatchGuestSessionSettings(patch GuestSessionSettingsUpdate) (GuestSessionSe
 	if patch.MaxTokens != nil {
 		current.MaxTokens = *patch.MaxTokens
 	}
+	if patch.MaxOutputTokens != nil {
+		current.MaxOutputTokens = *patch.MaxOutputTokens
+	}
 	if patch.MaxSessionsPerIP != nil {
 		current.MaxSessionsPerIP = *patch.MaxSessionsPerIP
 	}
@@ -202,7 +213,7 @@ func validateGuestSessionSettings(s *GuestSessionSettings) error {
 	if !guestTokenCookieNameRe.MatchString(s.TokenCookie) {
 		return ErrGuestSessionSettingsInvalid
 	}
-	if s.MaxExchanges < 1 || s.MaxTokens < 1 || s.MaxSessionsPerIP < 1 ||
+	if s.MaxExchanges < 1 || s.MaxTokens < 1 || s.MaxOutputTokens < 1 || s.MaxSessionsPerIP < 1 ||
 		s.SessionTTLHours < 1 || s.PurgeAfterHours < 1 {
 		return ErrGuestSessionSettingsInvalid
 	}
@@ -221,6 +232,7 @@ func defaultGuestSessionSettingsFromEnv() GuestSessionSettings {
 		TokenCookie:      utils.GetEnv("GUEST_TOKEN_COOKIE", GuestTokenCookieDefault),
 		MaxExchanges:     positiveInt(utils.GetEnvAsInt("GUEST_MAX_EXCHANGES", GuestMaxExchangesDefault), GuestMaxExchangesDefault),
 		MaxTokens:        positiveInt(utils.GetEnvAsInt("GUEST_MAX_TOKENS", GuestMaxTokensDefault), GuestMaxTokensDefault),
+		MaxOutputTokens:  positiveInt(utils.GetEnvAsInt("GUEST_MAX_OUTPUT_TOKENS", GuestMaxOutputTokensDefault), GuestMaxOutputTokensDefault),
 		MaxSessionsPerIP: positiveInt(utils.GetEnvAsInt("GUEST_MAX_SESSIONS_PER_IP", GuestMaxSessionsPerIPDefault), GuestMaxSessionsPerIPDefault),
 		SessionTTLHours:  positiveInt(utils.GetEnvAsInt("GUEST_SESSION_TTL_HOURS", GuestSessionTTLHoursDefault), GuestSessionTTLHoursDefault),
 		PurgeAfterHours:  positiveInt(utils.GetEnvAsInt("GUEST_PURGE_AFTER_HOURS", GuestPurgeAfterHoursDefault), GuestPurgeAfterHoursDefault),
