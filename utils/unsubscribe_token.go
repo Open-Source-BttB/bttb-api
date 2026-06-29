@@ -11,7 +11,6 @@ import (
 	"time"
 )
 
-const UnsubscribeTokenSecretDefault = "unsubscribeSecretChangeMe"
 const UnsubscribeTokenExpiryDaysDefault = 7
 
 var ErrUnsubscribeTokenInvalid = errors.New("unsubscribe token invalid")
@@ -24,7 +23,7 @@ type UnsubscribeTokenPayload struct {
 }
 
 func GenerateUnsubscribeToken(email string, category string) (string, error) {
-	secret := GetEnv("UNSUBSCRIBE_TOKEN_SECRET", UnsubscribeTokenSecretDefault)
+	secret := GetEnv("UNSUBSCRIBE_TOKEN_SECRET", "")
 	if strings.TrimSpace(secret) == "" {
 		return "", errors.New("unsubscribe token secret is empty")
 	}
@@ -60,7 +59,7 @@ func VerifyUnsubscribeToken(token string) (*UnsubscribeTokenPayload, error) {
 	payloadEncoded := parts[0]
 	signature := parts[1]
 
-	secret := GetEnv("UNSUBSCRIBE_TOKEN_SECRET", UnsubscribeTokenSecretDefault)
+	secret := GetEnv("UNSUBSCRIBE_TOKEN_SECRET", "")
 	if strings.TrimSpace(secret) == "" {
 		return nil, errors.New("unsubscribe token secret is empty")
 	}

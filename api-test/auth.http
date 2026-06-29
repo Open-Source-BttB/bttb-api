@@ -4,7 +4,7 @@ POST {{host}}/auth/request-magic-link
 Content-Type: application/json
 
 {
-    "email": "marius.cososchi@gmail.com",
+    "email": "user@example.com",
     "return_hash": true
 }
 

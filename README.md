@@ -1,8 +1,46 @@
-## bttb-ai-api
+# BTTB AI API
 
-Backend service (Go/Gin) with PostgreSQL, background jobs, chat, and survey features.
+Production-grade backend service built with Go and Gin, with PostgreSQL,
+background jobs, chat capabilities, survey flows, email delivery/tracking, and
+AI-powered features.
 
-### Environment
+## Quick Start
+
+### 1) Prerequisites
+
+- Go 1.25+
+- Docker + Docker Compose
+- PostgreSQL 17+ (or run via Compose)
+
+### 2) Configure environment
+
+```bash
+cp .env.example .env
+```
+
+Update `.env` values for your local setup.
+
+### 3) Start dependencies
+
+```bash
+docker compose up -d bttb-db bttb-s3 bttb-s3-init
+```
+
+### 4) Run migrations
+
+```bash
+go run db/migrate/main.go -up
+```
+
+### 5) Start the API
+
+```bash
+go run .
+```
+
+The API starts on `APP_PORT` (default `:8001`).
+
+## Environment
 
 Set these env vars for DB connection and behavior:
 
@@ -10,6 +48,9 @@ Set these env vars for DB connection and behavior:
 - `DB_SSL_MODE` (defaults: `require` in production, `disable` otherwise)
 - `APP_ENV` (e.g. `development`, `production`)
 - `DB_MIGRATIONS_PATH` (optional; default `file://db/migrations`)
+- `JWT_SECRET` (required)
+- `GUEST_TOKEN_SECRET` (required)
+- `UNSUBSCRIBE_TOKEN_SECRET` (required)
 
 ### Database Migrations
 
@@ -64,7 +105,7 @@ migrate -path db/migrations -database "postgres://..." down 1
 go run db/migrate/main.go -up
 
 # Down one step
- 
+go run db/migrate/main.go -down
 
 # Custom path (optional)
 go run db/migrate/main.go -up -path file://db/migrations
@@ -182,4 +223,11 @@ curl -N -H "Authorization: Bearer $TOKEN" \
   -F file=@speech.mp3 \
   $HOST/audio/transcriptions/stream
 ```
+
+## Open Source & Community
+
+- License: [MIT](LICENSE)
+- Contributing Guide: [CONTRIBUTING.md](CONTRIBUTING.md)
+- Code of Conduct: [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
+- Security Policy: [SECURITY.md](SECURITY.md)
 

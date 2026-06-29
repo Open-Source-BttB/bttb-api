@@ -1,5 +1,48 @@
+# Environment & secrets
 .env*
 !.env.example
+
+# Service account / credential files
+annular-ocean-*.json
+planar-depth-*.json
+speech-to-text-*.json
+*service-account*.json
+*credentials*.json
+
+# Build artifacts
+tmp/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+main
+
+# Test & coverage
+*.test
+*.out
+coverage.html
+
+# Go workspace
+go.work
+go.work.sum
+
+# IDE / editor
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Logs
 *.log
 
+# Air live-reload
 tmp/
+
+# Cursor
+.cursor/
