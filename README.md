@@ -4,6 +4,10 @@ Production-grade backend service built with Go and Gin, with PostgreSQL,
 background jobs, chat capabilities, survey flows, email delivery/tracking, and
 AI-powered features.
 
+## Important Note
+
+By using this code, you agree to use it for **Christian purposes** only.
+
 ## Quick Start
 
 ### 1) Prerequisites
@@ -230,4 +234,9 @@ curl -N -H "Authorization: Bearer $TOKEN" \
 - Contributing Guide: [CONTRIBUTING.md](CONTRIBUTING.md)
 - Code of Conduct: [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
 - Security Policy: [SECURITY.md](SECURITY.md)
+
+### Technical Support & Further Development
+
+For technical support, content questions, or if you want to develop further on
+this app, contact [Justin Manes on LinkedIn](https://www.linkedin.com/in/justinmanes/).
 
