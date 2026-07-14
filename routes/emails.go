@@ -7,6 +7,9 @@ import (
 	"bttb/services/email_render"
 	"database/sql"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -27,14 +30,8 @@ func listEmails(c *gin.Context) {
 }
 
 func getEmail(c *gin.Context) {
-	id := c.Param("id")
-	item, err := models.GetEmailByID(c.Request.Context(), id)
-	if err != nil {
-		if err == sql.ErrNoRows {
-			c.JSON(http.StatusNotFound, gin.H{"error": "Email not found"})
-			return
-		}
-		c.AbortWithError(http.StatusInternalServerError, err)
+	item, ok := loadEmailOrRespond(c, c.Param("id"))
+	if !ok {
 		return
 	}
 	c.JSON(http.StatusOK, item)
@@ -76,13 +73,8 @@ type patchEmailRequest struct {
 
 func patchEmail(c *gin.Context) {
 	id := c.Param("id")
-	existing, err := models.GetEmailByID(c.Request.Context(), id)
-	if err != nil {
-		if err == sql.ErrNoRows {
-			c.JSON(http.StatusNotFound, gin.H{"error": "Email not found"})
-			return
-		}
-		c.AbortWithError(http.StatusInternalServerError, err)
+	existing, ok := loadEmailOrRespond(c, id)
+	if !ok {
 		return
 	}
 
@@ -210,14 +202,8 @@ func sendEmailTest(c *gin.Context) {
 		return
 	}
 
-	id := c.Param("id")
-	email, err := models.GetEmailByID(c.Request.Context(), id)
-	if err != nil {
-		if err == sql.ErrNoRows {
-			c.JSON(http.StatusNotFound, gin.H{"error": "Email not found"})
-			return
-		}
-		c.AbortWithError(http.StatusInternalServerError, err)
+	email, ok := loadEmailOrRespond(c, c.Param("id"))
+	if !ok {
 		return
 	}
 
@@ -247,13 +233,8 @@ func sendEmailTest(c *gin.Context) {
 
 func sendEmailNow(c *gin.Context) {
 	id := c.Param("id")
-	item, err := models.GetEmailByID(c.Request.Context(), id)
-	if err != nil {
-		if err == sql.ErrNoRows {
-			c.JSON(http.StatusNotFound, gin.H{"error": "Email not found"})
-			return
-		}
-		c.AbortWithError(http.StatusInternalServerError, err)
+	item, ok := loadEmailOrRespond(c, id)
+	if !ok {
 		return
 	}
 
@@ -269,6 +250,152 @@ func sendEmailNow(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, updated)
+}
+
+type duplicateEmailRequest struct {
+	Name    *string  `json:"name"`
+	Exclude []string `json:"exclude"`
+}
+
+var allowedDuplicateExclusions = map[string]struct{}{
+	"recipients": {},
+	"schedule":   {},
+	"dailyFlag":  {},
+}
+
+func parseDuplicateExclusions(exclude []string) (map[string]struct{}, error) {
+	out := make(map[string]struct{}, len(exclude))
+	for _, raw := range exclude {
+		e := strings.TrimSpace(raw)
+		if e == "" {
+			continue
+		}
+		if _, ok := allowedDuplicateExclusions[e]; !ok {
+			return nil, fmt.Errorf("unsupported exclude value: %s", e)
+		}
+		out[e] = struct{}{}
+	}
+	return out, nil
+}
+
+func cloneEmailBlocks(blocks []models.EmailBlock) ([]models.EmailBlock, error) {
+	out := make([]models.EmailBlock, 0, len(blocks))
+	for _, raw := range blocks {
+		var obj map[string]any
+		if err := json.Unmarshal(raw, &obj); err != nil {
+			return nil, err
+		}
+		if blockType, _ := obj["type"].(string); blockType == "image" {
+			obj["src"] = ""
+		}
+		cloned, err := json.Marshal(obj)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, cloned)
+	}
+	return out, nil
+}
+
+func buildDuplicateEmailPayload(source *models.EmailItem, name *string, exclude map[string]struct{}) (models.EmailItemPayload, error) {
+	blocks, err := cloneEmailBlocks(source.Blocks)
+	if err != nil {
+		return models.EmailItemPayload{}, err
+	}
+
+	clonedName := "Copy of " + source.Name
+	if name != nil && strings.TrimSpace(*name) != "" {
+		clonedName = strings.TrimSpace(*name)
+	}
+
+	payload := models.EmailItemPayload{
+		Name:         clonedName,
+		Description:  source.Description,
+		Subject:      source.Subject,
+		Blocks:       blocks,
+		Recipients:   source.Recipients,
+		Schedule:     source.Schedule,
+		IsDailyEmail: source.IsDailyEmail,
+	}
+
+	if _, ok := exclude["recipients"]; ok {
+		payload.Recipients = models.EmailRecipients{
+			Mode:   models.RecipientModeManual,
+			Emails: []string{},
+		}
+	}
+	if _, ok := exclude["schedule"]; ok {
+		payload.Schedule = models.EmailSchedule{Type: models.ScheduleTypeNone}
+	}
+	if _, ok := exclude["dailyFlag"]; ok {
+		payload.IsDailyEmail = false
+	}
+
+	// A one-time schedule that has already fired can't pass validation
+	// ("scheduled time cannot be in the past"), so reset it to none rather
+	// than blocking the duplicate.
+	if oneTimeScheduleInPast(payload.Schedule, time.Now()) {
+		payload.Schedule = models.EmailSchedule{Type: models.ScheduleTypeNone}
+	}
+
+	return payload, nil
+}
+
+func duplicateEmail(c *gin.Context) {
+	userID, ok := getUserIDFromContext(c)
+	if !ok {
+		return
+	}
+
+	source, ok := loadEmailOrRespond(c, c.Param("id"))
+	if !ok {
+		return
+	}
+
+	var req duplicateEmailRequest
+	if err := c.ShouldBindJSON(&req); err != nil && !errors.Is(err, io.EOF) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request body"})
+		return
+	}
+
+	exclude, err := parseDuplicateExclusions(req.Exclude)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	payload, err := buildDuplicateEmailPayload(source, req.Name, exclude)
+	if err != nil {
+		c.AbortWithError(http.StatusInternalServerError, err)
+		return
+	}
+
+	if err := validateEmailPayload(c.Request.Context(), payload, emailPayloadValidationOptions{}); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	item, err := models.CreateEmail(c.Request.Context(), userID, payload)
+	if err != nil {
+		c.AbortWithError(http.StatusInternalServerError, err)
+		return
+	}
+	c.JSON(http.StatusCreated, item)
+}
+
+// loadEmailOrRespond fetches an email by ID, writing the appropriate error
+// response (404 when missing, 500 otherwise) and returning ok=false on failure.
+func loadEmailOrRespond(c *gin.Context, id string) (*models.EmailItem, bool) {
+	item, err := models.GetEmailByID(c.Request.Context(), id)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			c.JSON(http.StatusNotFound, gin.H{"error": "Email not found"})
+			return nil, false
+		}
+		c.AbortWithError(http.StatusInternalServerError, err)
+		return nil, false
+	}
+	return item, true
 }
 
 func getUserIDFromContext(c *gin.Context) (string, bool) {

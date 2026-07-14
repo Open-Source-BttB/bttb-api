@@ -193,6 +193,7 @@ func RegisterRoutes(server *gin.Engine) {
 	superAdmin.GET("/emails", listEmails)
 	superAdmin.GET("/emails/:id", getEmail)
 	superAdmin.POST("/emails", createEmail)
+	superAdmin.POST("/emails/:id/duplicate", duplicateEmail)
 	superAdmin.PATCH("/emails/:id", patchEmail)
 	superAdmin.DELETE("/emails/:id", deleteEmail)
 	superAdmin.POST("/emails/:id/send-test", sendEmailTest)

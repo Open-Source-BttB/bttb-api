@@ -214,3 +214,25 @@ func parseLocalDateTime(dateStr, timeStr string, loc *time.Location) (time.Time,
 	}
 	return t, nil
 }
+
+// oneTimeScheduleInPast reports whether a one-time schedule's fire time has
+// already passed relative to now. Non one-time schedules return false, while
+// malformed one-time schedules (missing/invalid fields) return true so callers
+// can safely reset them instead of failing validation.
+func oneTimeScheduleInPast(s models.EmailSchedule, now time.Time) bool {
+	if s.Type != models.ScheduleTypeOneTime {
+		return false
+	}
+	if s.ScheduledDate == nil || s.ScheduledTime == nil || s.ScheduledTimezone == nil {
+		return true
+	}
+	loc, err := time.LoadLocation(*s.ScheduledTimezone)
+	if err != nil {
+		return true
+	}
+	fire, err := parseLocalDateTime(*s.ScheduledDate, *s.ScheduledTime, loc)
+	if err != nil {
+		return true
+	}
+	return fire.Before(now.In(loc))
+}
