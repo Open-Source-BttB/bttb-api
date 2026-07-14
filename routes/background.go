@@ -18,6 +18,8 @@ func InitBackgroundServices() {
 		log.Printf("Background: failed to seed internal tracked emails: %v", err)
 	}
 
+	jobs.RefreshWytPlaylistFn = refreshWytPlaylistForDay
+
 	jobs.InitScheduler()
 	scheduler := jobs.GetScheduler()
 
@@ -50,6 +52,9 @@ func scheduleProductionJobs(scheduler *jobs.Scheduler) {
 	if err := jobs.ScheduleEmailOutbox(scheduler); err != nil {
 		panic("Failed to schedule email outbox job: " + err.Error())
 	}
+	if err := jobs.ScheduleWytPlaylistRefresh(scheduler); err != nil {
+		panic("Failed to schedule WYT playlist refresh job: " + err.Error())
+	}
 	// if err := jobs.ScheduleGuestDataCleanup(scheduler); err != nil {
 	// 	panic("Failed to schedule guest data cleanup job: " + err.Error())
 	// }
@@ -70,9 +75,9 @@ func scheduleTestJobs(scheduler *jobs.Scheduler) {
 	log.Println("Background: test jobs available (uncomment in scheduleTestJobs to run one); restart server after change.")
 
 	// Uncomment one (or more) of the lines below to run that job on its test schedule (e.g. once in ~1 min). Restart server after changing.
-	if err := jobs.ScheduleDailyUserEmailTest(scheduler); err != nil {
-		log.Printf("Failed to schedule daily user email test job: %v", err)
-	}
+	// if err := jobs.ScheduleDailyUserEmailTest(scheduler); err != nil {
+	// 	log.Printf("Failed to schedule daily user email test job: %v", err)
+	// }
 	// if err := jobs.ScheduleDailyUserReportCSVEmailTest(scheduler); err != nil {
 	// 	log.Printf("Failed to schedule daily user report CSV email test job: %v", err)
 	// }
@@ -81,5 +86,8 @@ func scheduleTestJobs(scheduler *jobs.Scheduler) {
 	// }
 	// if err := jobs.ScheduleAdminDigestCSVEmailTest(scheduler); err != nil {
 	// 	log.Printf("Failed to schedule admin digest CSV email test: %v", err)
+	// }
+	// if err := jobs.ScheduleWytPlaylistRefreshTest(scheduler); err != nil {
+	// 	log.Printf("Failed to schedule WYT playlist refresh test job: %v", err)
 	// }
 }

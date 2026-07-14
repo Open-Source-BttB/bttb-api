@@ -1,12 +1,16 @@
 package routes
 
 import (
-	"bttb/models"
-	"bttb/services"
+	"database/sql"
+	"fmt"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
+
+	"bttb/models"
+	"bttb/services"
 
 	"github.com/gin-gonic/gin"
 )
@@ -41,6 +45,33 @@ func processVideoForPlaylist(playlistID string, videoID, title, description, thu
 	return err
 }
 
+// syncWytPlaylistFromYouTube fetches a YouTube playlist and its items, upserting
+// the playlist and every video. Returns the stored playlist and the number of
+// videos processed. Shared by the admin import endpoint and the hourly refresh job.
+func syncWytPlaylistFromYouTube(ytPlaylistID string) (*models.WytPlaylist, int, error) {
+	yt := services.NewYouTubeService()
+
+	title, description, err := yt.GetPlaylistDetails(ytPlaylistID)
+	if err != nil {
+		return nil, 0, err
+	}
+	playlist, err := models.UpsertWytPlaylist(&ytPlaylistID, title, description)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	items, err := yt.GetPlaylistItems(ytPlaylistID, 50)
+	if err != nil {
+		return nil, 0, err
+	}
+	for idx, it := range items {
+		if err := processVideoForPlaylist(playlist.ID, it.VideoID, it.Title, it.Description, it.ThumbnailURL, float64(idx)); err != nil {
+			return nil, 0, err
+		}
+	}
+	return playlist, len(items), nil
+}
+
 // POST /wytprocess
 func processWytPlaylist(c *gin.Context) {
 	var payload struct {
@@ -61,7 +92,6 @@ func processWytPlaylist(c *gin.Context) {
 		return
 	}
 
-	yt := services.NewYouTubeService()
 	var playlist *models.WytPlaylist
 	var videosCount int
 
@@ -69,36 +99,18 @@ func processWytPlaylist(c *gin.Context) {
 		// Process playlist
 		println("Processing playlistID:", playlistID)
 
-		title, description, err := yt.GetPlaylistDetails(playlistID)
+		var err error
+		playlist, videosCount, err = syncWytPlaylistFromYouTube(playlistID)
 		if err != nil {
 			c.JSON(http.StatusBadGateway, gin.H{"error": err.Error()})
 			return
 		}
-		playlist, err = models.UpsertWytPlaylist(&playlistID, title, description)
-		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-			return
-		}
-
-		items, err := yt.GetPlaylistItems(playlistID, 50)
-		if err != nil {
-			c.JSON(http.StatusBadGateway, gin.H{"error": err.Error()})
-			return
-		}
-
-		for idx, it := range items {
-			err := processVideoForPlaylist(playlist.ID, it.VideoID, it.Title, it.Description, it.ThumbnailURL, float64(idx))
-			if err != nil {
-				c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-				return
-			}
-		}
-		videosCount = len(items)
 
 	} else {
 		// Process single video
 		println("Processing videoID:", videoID)
 
+		yt := services.NewYouTubeService()
 		title, description, thumbnailURL, err := yt.GetVideoDetails(videoID)
 		if err != nil {
 			c.JSON(http.StatusBadGateway, gin.H{"error": err.Error()})
@@ -113,8 +125,7 @@ func processWytPlaylist(c *gin.Context) {
 		}
 
 		// Process the single video
-		err = processVideoForPlaylist(playlist.ID, videoID, title, description, thumbnailURL, 0)
-		if err != nil {
+		if err = processVideoForPlaylist(playlist.ID, videoID, title, description, thumbnailURL, 0); err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 			return
 		}
@@ -339,4 +350,27 @@ func listWorkouts(c *gin.Context) {
 		"offset": offset,
 		"total":  total,
 	})
+}
+
+// refreshWytPlaylistForDay re-fetches the YouTube playlist attached to the
+// workout for the given day. Called by the hourly cron job via jobs.RefreshWytPlaylistFn.
+func refreshWytPlaylistForDay(day time.Time) error {
+	ytPlaylistID, err := models.GetWorkoutYouTubePlaylistIDForDay(day)
+	if err == sql.ErrNoRows {
+		log.Println("[WYT-REFRESH] no workout with a YouTube playlist for today, skipping")
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("get workout playlist for %s: %w", day.Format("2006-01-02"), err)
+	}
+
+	log.Printf("[WYT-REFRESH] refreshing YouTube playlist %s for %s", ytPlaylistID, day.Format("2006-01-02"))
+
+	playlist, count, err := syncWytPlaylistFromYouTube(ytPlaylistID)
+	if err != nil {
+		return fmt.Errorf("sync playlist %s: %w", ytPlaylistID, err)
+	}
+
+	log.Printf("[WYT-REFRESH] done: %d videos refreshed for playlist %s (yt: %s)", count, playlist.ID, ytPlaylistID)
+	return nil
 }

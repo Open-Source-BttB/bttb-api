@@ -15,4 +15,5 @@ const (
 	LockSurveyMonkeySync int64 = 10005
 	LockEmailDispatcher  int64 = 10006
 	LockEmailOutbox      int64 = 10007
+	LockWytPlaylistRefresh int64 = 10008
 )

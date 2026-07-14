@@ -126,6 +126,24 @@ func ListWorkouts(limit, offset int) ([]Workout, error) {
 	return out, nil
 }
 
+// GetWorkoutYouTubePlaylistIDForDay returns the YouTube playlist ID (ytid) for the
+// workout on the given day. Only matches workouts whose playlist has a non-NULL
+// ytid (real YouTube playlists, not single-video entries). Returns sql.ErrNoRows
+// when there is no such workout for the day.
+func GetWorkoutYouTubePlaylistIDForDay(day time.Time) (string, error) {
+	var ytPlaylistID string
+	err := db.DB.QueryRow(`
+		SELECT p.ytid
+		FROM workouts w
+		JOIN wyt_playlists p ON w.playlist_id = p.id
+		WHERE w.day = $1 AND p.ytid IS NOT NULL
+	`, day).Scan(&ytPlaylistID)
+	if err != nil {
+		return "", err
+	}
+	return ytPlaylistID, nil
+}
+
 // CountWorkouts returns the total number of workout rows (for pagination).
 func CountWorkouts() (int, error) {
 	var total int
